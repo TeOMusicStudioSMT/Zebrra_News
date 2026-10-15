@@ -41,10 +41,15 @@ async function api<T>(u: string, init?: RequestInit): Promise<T> {
 }
 
 // ── odcinki ──
+let odswiezanie = 0;
 async function wczytajOdcinki(wybierz: string | null = null): Promise<void> {
   const d = await api<{ odcinki: OdcinekL[]; narratorzy: Record<string, Narrator> }>('/api/gol-dnia');
   S.narratorzy = d.narratorzy;
   S.odcinki = d.odcinki.filter((o) => o.scenariusz && o.obrazy);
+  // w toku (scenariusz pisze się albo FLUX rysuje) — widać je, ale nagrać jeszcze nie można; lista sama się odświeży
+  const wToku = d.odcinki.filter((o) => !(o.scenariusz && o.obrazy) && ['robi', 'w_kolejce'].includes(o.stan));
+  window.clearTimeout(odswiezanie);
+  if (wToku.length) odswiezanie = window.setTimeout(() => { if (!S.gra) void wczytajOdcinki($<HTMLSelectElement>('odcinek').value || null).catch(() => {}); }, 15000);
   const sel = $<HTMLSelectElement>('odcinek');
   const chce = wybierz ?? new URLSearchParams(location.search).get('odcinek');
   sel.innerHTML = S.odcinki.length ? '' : '<option value="">— brak odcinków ze scenariuszem i obrazami —</option>';
@@ -54,8 +59,13 @@ async function wczytajOdcinki(wybierz: string | null = null): Promise<void> {
     op.textContent = `${(o.mecze?.length ?? 0) > 1 ? `⚽⚽ ${o.mecze!.length} ${odmiana(o.mecze!.length, 'mecz', 'mecze', 'meczów')} (${o.mecze!.map((m) => `${m.wynik[0]}:${m.wynik[1]}`).join(', ')})` : `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}`} · ${[o.narrator, ...wspolOdcinka(o)].map((k) => S.narratorzy[k]?.emoji ?? '').join('')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}${o.stan === 'studio' ? ' (czeka na nagranie)' : ''}`;
     sel.appendChild(op);
   }
+  for (const o of wToku) {
+    const op = new Option(`⟳ ${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie} — w toku (${o.scenariusz ? 'FLUX rysuje obrazy' : 'scenariusz się pisze'}), odświeżę sam`, '');
+    op.disabled = true; sel.appendChild(op);
+  }
   if (chce && S.odcinki.some((o) => o.id === chce)) sel.value = chce;
-  if (!S.odcinki.length) { $('opis').textContent = 'Najpierw zrób odcinek w Hubie: Impresariat → ⚽ Gol Dnia (scenariusz i obrazy muszą być gotowe). Tryb „🎥 Studio” czeka tu na nagranie.'; return; }
+  if (S.odcinki.length && S.studio?.odcinek.id === sel.value) return;   // odświeżenie listy nie przerywa wybranego odcinka
+  if (!S.odcinki.length) { $('opis').textContent = wToku.length ? 'Odcinek jeszcze się robi (scenariusz albo obrazy FLUX) — lista odświeży się sama co 15 s.' : 'Najpierw zrób odcinek w zakładce ⚽ Gol Dnia (scenariusz i obrazy muszą być gotowe). Tryb „🎥 Studio” czeka tu na nagranie.'; return; }
   await wybierzOdcinek(sel.value);
 }
 
