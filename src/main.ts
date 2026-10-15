@@ -11,10 +11,11 @@ import { utworzDzwiek, type Utwor } from './dzwiek';
 import { prowadzacyProceduralny, prowadzacyZBryly, type Prowadzacy } from './prowadzacy';
 import { harmonogram, krokW, miejsca, prowadzacyOdcinka, sekcjaOsi, type Barwy, type Gol, type Krok, type Kwestia, type Mecz, type Os } from './plan';
 import { krokUst, START_UST, type StanUst } from './usta';
+import { utworzZakladkeGolDnia, wspolOdcinka } from './golDnia';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface Narrator { imie: string; imieEn?: string; emoji: string; temperament: string; rola?: string; kolor?: string | null }
-interface OdcinekL { id: string; stan: string; mecz: Mecz; narrator: string; wspol?: string | null; wideo?: string; jezyk: string; scenariusz: unknown; obrazy: unknown; utworzono: string; studio?: { plik: string } | null }
+interface OdcinekL { id: string; stan: string; mecz: Mecz; narrator: string; wspol?: string | null; wspolprowadzacy?: string[]; wideo?: string; jezyk: string; scenariusz: unknown; obrazy: unknown; utworzono: string; studio?: { plik: string } | null }
 interface Studio { odcinek: OdcinekL & { gole: Gol[] }; kwestie: Kwestia[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
 interface AssetL { id: string; nazwa: string; stan?: string; utworzono?: string; tekstury?: boolean; ruchy?: { ruch: string; glb?: string | null }[] }
 
@@ -38,17 +39,17 @@ async function api<T>(u: string, init?: RequestInit): Promise<T> {
 }
 
 // ── odcinki ──
-async function wczytajOdcinki(): Promise<void> {
+async function wczytajOdcinki(wybierz: string | null = null): Promise<void> {
   const d = await api<{ odcinki: OdcinekL[]; narratorzy: Record<string, Narrator> }>('/api/gol-dnia');
   S.narratorzy = d.narratorzy;
   S.odcinki = d.odcinki.filter((o) => o.scenariusz && o.obrazy);
   const sel = $<HTMLSelectElement>('odcinek');
-  const chce = new URLSearchParams(location.search).get('odcinek');
+  const chce = wybierz ?? new URLSearchParams(location.search).get('odcinek');
   sel.innerHTML = S.odcinki.length ? '' : '<option value="">— brak odcinków ze scenariuszem i obrazami —</option>';
   for (const o of S.odcinki) {
     const op = document.createElement('option');
     op.value = o.id;
-    op.textContent = `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie} · ${[o.narrator, o.wspol].filter(Boolean).map((k) => S.narratorzy[k!]?.emoji ?? '').join('')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}${o.stan === 'studio' ? ' (czeka na nagranie)' : ''}`;
+    op.textContent = `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie} · ${[o.narrator, ...wspolOdcinka(o)].map((k) => S.narratorzy[k]?.emoji ?? '').join('')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}${o.stan === 'studio' ? ' (czeka na nagranie)' : ''}`;
     sel.appendChild(op);
   }
   if (chce && S.odcinki.some((o) => o.id === chce)) sel.value = chce;
@@ -64,11 +65,11 @@ async function wybierzOdcinek(id: string): Promise<void> {
   scena.dane({ id: o.id, mecz: o.mecz, gole: o.gole, barwy: S.studio.barwy, monogramy: S.studio.monogramy, jezyk: o.jezyk });
   const kto = prowadzacyOdcinka(S.studio.kwestie);
   $('opis').innerHTML = `<b>${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}</b>${o.mecz.liga ? ` · ${o.mecz.liga}` : ''}${o.mecz.data ? ` · ${o.mecz.data}` : ''}<br>`
-    + `${kto.length > 1 ? '👥 duet' : '🎙️ solo'}: ${kto.map(imie).join(' & ')} · ${S.studio.kwestie.length} kwestii · ${o.jezyk}<br>`
+    + `${kto.length > 2 ? `👥 skład ${kto.length}` : kto.length > 1 ? '👥 duet' : '🎙️ solo'}: ${kto.map(imie).join(' & ')} · ${S.studio.kwestie.length} kwestii · ${o.jezyk}<br>`
     + `wideo odcinka: ${o.wideo === 'studio' ? '🎥 to nagranie BĘDZIE filmem odcinka' : '🎞️ kadry z napisami — nagranie pójdzie OBOK jako wersja studyjna'}${o.studio?.plik ? '<br>✓ już nagrany w studiu (nowe nagranie go zastąpi)' : ''}`;
   await ustawHosty(kto);
   for (const b of ['glosy', 'podglad', 'nagraj']) $<HTMLButtonElement>(b).disabled = false;
-  history.replaceState(null, '', `?odcinek=${id}`);
+  history.replaceState(null, '', `?odcinek=${id}${zakladka === 'gol-dnia' ? '&zakladka=gol-dnia' : ''}`);
 }
 
 // ── prowadzący ──
@@ -242,6 +243,31 @@ window.setInterval(() => { if (performance.now() - ostatniRaf > 100) klatka(fals
 
 declare global { interface Window { __studio?: Record<string, unknown> } }
 
+// ── zakładki: 🎥 Studio · ⚽ Gol Dnia (dawny panel z Impresariatu) ──
+let zakladka: 'studio' | 'gol-dnia' = 'studio';
+const golDnia = utworzZakladkeGolDnia($('golDnia'), {
+  komunikat: (t, blad = false) => { komunikat(t, blad); },
+  doStudia: (id) => { pokazZakladke('studio'); void wczytajOdcinki(id).catch((e) => komunikat(`⚠ ${(e as Error).message}`, true)); },
+});
+function pokazZakladke(z: 'studio' | 'gol-dnia'): void {
+  zakladka = z;
+  const gol = z === 'gol-dnia';
+  $('golDnia').classList.toggle('ukryty', !gol);
+  $('studio').classList.toggle('ukryty', gol);
+  $('uklad').classList.toggle('szeroki', gol);
+  $('zakStudio').classList.toggle('wybrana', !gol);
+  $('zakGol').classList.toggle('wybrana', gol);
+  // komunikat jest wspólny: w Golu Dnia wędruje pod zakładkę
+  if (gol) $('golDnia').before($('komunikat')); else $('studio').insertBefore($('komunikat'), $('studio').querySelector('p.uwaga:last-of-type'));
+  if (gol) void golDnia.pokaz(); else golDnia.ukryj();
+  const u = new URL(location.href);
+  if (gol) u.searchParams.set('zakladka', 'gol-dnia'); else u.searchParams.delete('zakladka');
+  history.replaceState(null, '', u);
+  if (!gol) void wczytajOdcinki(S.studio?.odcinek.id ?? null).catch(() => {});
+}
+$('zakStudio').addEventListener('click', () => pokazZakladke('studio'));
+$('zakGol').addEventListener('click', () => pokazZakladke('gol-dnia'));
+
 // ── start ──
 $('odcinek').addEventListener('change', (e) => void wybierzOdcinek((e.target as HTMLSelectElement).value).catch((x) => komunikat(`⚠ ${(x as Error).message}`, true)));
 $('podklad').addEventListener('change', (e) => void wybierzPodklad((e.target as HTMLSelectElement).value));
@@ -253,5 +279,7 @@ $('stop').addEventListener('click', () => { zatrzymaj(); komunikat('⏹ Zatrzyma
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);
   await wczytajUtwory().catch(() => {});
+  const naStart = new URLSearchParams(location.search).get('zakladka');   // przed wyborem odcinka (ten przepisuje adres)
   await wczytajOdcinki();
+  if (naStart === 'gol-dnia') pokazZakladke('gol-dnia');
 })().catch((e) => { $('opis').textContent = `⚠ ${(e as Error).message}`; komunikat('Most Katedry nie odpowiada albo nie zna Gola Dnia.', true); });

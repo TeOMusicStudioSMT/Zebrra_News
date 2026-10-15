@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "test": "node --test testy/plan.test.ts testy/usta.test.ts"
+    "test": "node --test testy/plan.test.ts testy/usta.test.ts testy/golDnia.test.ts"
   },
   "dependencies": {
     "three": "^0.170.0"
