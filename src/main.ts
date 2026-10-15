@@ -11,12 +11,14 @@ import { utworzDzwiek, type Utwor } from './dzwiek';
 import { prowadzacyProceduralny, prowadzacyZBryly, type Prowadzacy } from './prowadzacy';
 import { harmonogram, krokW, miejsca, prowadzacyOdcinka, sekcjaOsi, type Barwy, type Gol, type Krok, type Kwestia, type Mecz, type Os } from './plan';
 import { krokUst, START_UST, type StanUst } from './usta';
-import { utworzZakladkeGolDnia, wspolOdcinka } from './golDnia';
+import { utworzZakladkeGolDnia, wspolOdcinka, odmiana } from './golDnia';
+import { STUDIA, type RodzajStudia } from './futurystyczne';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface Narrator { imie: string; imieEn?: string; emoji: string; temperament: string; rola?: string; kolor?: string | null }
-interface OdcinekL { id: string; stan: string; mecz: Mecz; narrator: string; wspol?: string | null; wspolprowadzacy?: string[]; wideo?: string; jezyk: string; scenariusz: unknown; obrazy: unknown; utworzono: string; studio?: { plik: string } | null }
-interface Studio { odcinek: OdcinekL & { gole: Gol[] }; kwestie: Kwestia[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
+interface OdcinekL { id: string; stan: string; mecz: Mecz; narrator: string; wspol?: string | null; wspolprowadzacy?: string[]; mecze?: Mecz[]; wideo?: string; jezyk: string; scenariusz: unknown; obrazy: unknown; utworzono: string; studio?: { plik: string } | null }
+interface MeczStudia extends Mecz { barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
+interface Studio { odcinek: OdcinekL & { gole: Gol[] }; kwestie: Kwestia[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; mecze?: MeczStudia[] }
 interface AssetL { id: string; nazwa: string; stan?: string; utworzono?: string; tekstury?: boolean; ruchy?: { ruch: string; glb?: string | null }[] }
 
 const KOLORY: Record<string, string> = { zebra: '#f5f5f5', lew: '#f59e0b', pilkarka: '#22c55e', krolik: '#f9a8d4', byk: '#ef4444', sowa: '#60a5fa' };
@@ -49,7 +51,7 @@ async function wczytajOdcinki(wybierz: string | null = null): Promise<void> {
   for (const o of S.odcinki) {
     const op = document.createElement('option');
     op.value = o.id;
-    op.textContent = `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie} · ${[o.narrator, ...wspolOdcinka(o)].map((k) => S.narratorzy[k]?.emoji ?? '').join('')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}${o.stan === 'studio' ? ' (czeka na nagranie)' : ''}`;
+    op.textContent = `${(o.mecze?.length ?? 0) > 1 ? `⚽⚽ ${o.mecze!.length} ${odmiana(o.mecze!.length, 'mecz', 'mecze', 'meczów')} (${o.mecze!.map((m) => `${m.wynik[0]}:${m.wynik[1]}`).join(', ')})` : `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}`} · ${[o.narrator, ...wspolOdcinka(o)].map((k) => S.narratorzy[k]?.emoji ?? '').join('')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}${o.stan === 'studio' ? ' (czeka na nagranie)' : ''}`;
     sel.appendChild(op);
   }
   if (chce && S.odcinki.some((o) => o.id === chce)) sel.value = chce;
@@ -62,9 +64,13 @@ async function wybierzOdcinek(id: string): Promise<void> {
   S.bufory.clear(); S.bledyGlosu = [];
   S.studio = await api<Studio>(`/api/gol-dnia/${id}/studio`);
   const o = S.studio.odcinek;
-  scena.dane({ id: o.id, mecz: o.mecz, gole: o.gole, barwy: S.studio.barwy, monogramy: S.studio.monogramy, jezyk: o.jezyk });
+  const kompilacja = (S.studio.mecze?.length ?? 0) > 1;
+  scena.dane({ id: o.id, mecz: o.mecz, gole: o.gole, barwy: S.studio.barwy, monogramy: S.studio.monogramy, jezyk: o.jezyk,
+    mecze: kompilacja ? S.studio.mecze!.map((m) => ({ mecz: m, barwy: m.barwy, monogramy: m.monogramy })) : undefined });
   const kto = prowadzacyOdcinka(S.studio.kwestie);
-  $('opis').innerHTML = `<b>${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}</b>${o.mecz.liga ? ` · ${o.mecz.liga}` : ''}${o.mecz.data ? ` · ${o.mecz.data}` : ''}<br>`
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  $('opis').innerHTML = (kompilacja ? `<b>⚽⚽ Kompilacja — ${S.studio.mecze!.length} ${odmiana(S.studio.mecze!.length, 'mecz', 'mecze', 'meczów')}</b><br>${S.studio.mecze!.map((m) => `${esc(m.gospodarze)} ${m.wynik[0]}:${m.wynik[1]} ${esc(m.goscie)}`).join('<br>')}<br>`
+    : `<b>${esc(o.mecz.gospodarze)} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${esc(o.mecz.goscie)}</b>${o.mecz.liga ? ` · ${esc(o.mecz.liga)}` : ''}${o.mecz.data ? ` · ${o.mecz.data}` : ''}<br>`)
     + `${kto.length > 2 ? `👥 skład ${kto.length}` : kto.length > 1 ? '👥 duet' : '🎙️ solo'}: ${kto.map(imie).join(' & ')} · ${S.studio.kwestie.length} kwestii · ${o.jezyk}<br>`
     + `wideo odcinka: ${o.wideo === 'studio' ? '🎥 to nagranie BĘDZIE filmem odcinka' : '🎞️ kadry z napisami — nagranie pójdzie OBOK jako wersja studyjna'}${o.studio?.plik ? '<br>✓ już nagrany w studiu (nowe nagranie go zastąpi)' : ''}`;
   await ustawHosty(kto);
@@ -208,6 +214,7 @@ async function koniecGry(): Promise<void> {
 
 // ── pętla klatek: rAF, a gdy przeglądarka go wstrzyma (karta w tle) — zapasowy zegar 30 kl./s ──
 let ostatnia = performance.now(), ostatniRaf = performance.now();
+const kompilacjaTeraz = () => (S.studio?.mecze?.length ?? 0) > 1;
 function klatka(zRaf: boolean): void {
   const teraz = performance.now();
   if (zRaf) ostatniRaf = teraz;
@@ -221,18 +228,20 @@ function klatka(zRaf: boolean): void {
   if (g && S.studio) {
     tt = dzwiek.ctx.currentTime - g.t0;
     const { krok, mowi } = krokW(g.kroki, tt);
-    st.ekran = krok?.ekran ?? { tryb: 'mecz' };
+    st.ekran = krok?.ekran ?? { tryb: 'mecz', mecz: 0 };
+    st.mecz = st.ekran.mecz;
     if (krok && mowi) { st.mowca = krok.k.kto; st.chwila = krok.k.typ === 'okrzyk' ? 'okrzyk' : 'mowi'; }
     if (krok && tt < krok.do + 0.3) st.napis = { imie: imie(krok.k.kto), kolor: kolor(krok.k.kto), tekst: krok.k.tekst };
-    const wbite = g.kroki.filter((k) => k.k.typ === 'okrzyk' && k.od <= tt && k.k.gol !== null).map((k) => S.studio!.odcinek.gole[k.k.gol!]);
+    // wynik na belce: bieżący mecz (w kompilacji tylko jego gole)
+    const wbite = g.kroki.filter((k) => k.k.typ === 'okrzyk' && k.od <= tt && k.k.gol !== null).map((k) => S.studio!.odcinek.gole[k.k.gol!]).filter((x) => (x?.mecz ?? 0) === st.mecz);
     st.wynik = [wbite.filter((x) => x?.druzyna === 'gospodarze').length, wbite.filter((x) => x?.druzyna === 'goscie').length];
-    if (krok?.k.typ === 'outro') st.wynik = S.studio.odcinek.mecz.wynik;
+    if (krok?.k.typ === 'outro') st.wynik = kompilacjaTeraz() ? null : S.studio.odcinek.mecz.wynik;
     const sek = S.podklad ? sekcjaOsi(S.os, tt) : null;
     st.energia = sek ? sek.energia : st.ekran.tryb === 'gol' ? 0.9 : 0.35;
     st.akcent = sek?.kolor ?? null;
     $('czas').textContent = `${tt.toFixed(1)} / ${g.dlugosc.toFixed(0)} s`;
     if (tt > g.dlugosc) void koniecGry();
-  } else if (S.studio) st.ekran = { tryb: 'mecz' };
+  } else if (S.studio) st.ekran = { tryb: 'mecz', mecz: 0 };
   for (const [k, u] of S.usta) S.usta.set(k, krokUst(u, g ? dzwiek.amp(k) : 0, dt));
   scena.klatka(dt, st, (k) => S.usta.get(k) ?? null);
   window.__studio = { ...(window.__studio ?? {}), t: tt, mowca: st.mowca, ekran: st.ekran?.tryb ?? null, gra: !!g, nagrywa: !!g?.nagrywa, prowadzacy: S.prowadzacy.map((p) => `${p.kto}:${p.zrodlo}`), odcinek: S.studio?.odcinek.id ?? null };
@@ -267,6 +276,16 @@ function pokazZakladke(z: 'studio' | 'gol-dnia'): void {
 }
 $('zakStudio').addEventListener('click', () => pokazZakladke('studio'));
 $('zakGol').addEventListener('click', () => pokazZakladke('gol-dnia'));
+
+// ── 🏟️ wybór studia: klasyczne 3D albo futurystyczne z kadru Suwerena (zapamiętany) ──
+{
+  const sel = $<HTMLSelectElement>('studioRodzaj');
+  for (const [k, v] of Object.entries(STUDIA)) sel.append(new Option(v, k));
+  let r: RodzajStudia = 'klasyczne';
+  try { const z = localStorage.getItem('zebrra_studio'); if (z && z in STUDIA) r = z as RodzajStudia; } catch { /* bez pamięci */ }
+  sel.value = r; scena.ustawStudio(r);
+  sel.addEventListener('change', () => { const v = sel.value as RodzajStudia; scena.ustawStudio(v); try { localStorage.setItem('zebrra_studio', v); } catch { /* bez pamięci */ } });
+}
 
 // ── start ──
 $('odcinek').addEventListener('change', (e) => void wybierzOdcinek((e.target as HTMLSelectElement).value).catch((x) => komunikat(`⚠ ${(x as Error).message}`, true)));

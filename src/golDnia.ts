@@ -22,22 +22,30 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, a: Atrybuty = 
 }
 
 interface Mecz { id: string; liga: string | null; data: string | null; gospodarze: string; goscie: string; wynik: [number, number]; idGospodarzy?: string | null; idGosci?: string | null }
-interface Gol { minuta: string; strzelec: string; druzyna: 'gospodarze' | 'goscie' | null; asysta: string | null; opis: string | null; karny?: boolean; samobojczy?: boolean }
+interface Gol { minuta: string; strzelec: string; druzyna: 'gospodarze' | 'goscie' | null; asysta: string | null; opis: string | null; karny?: boolean; samobojczy?: boolean; mecz?: number }
 interface ScenaGola { przed: string; okrzyk: string; po: string; scena: string }
-interface Scenariusz { intro: string; gole: ScenaGola[]; outro: string }
+interface Scenariusz { intro: string; mecze?: string[]; gole: ScenaGola[]; outro: string }
+/** Mecz z faktami do odcinka — pojedynczy wybór albo pozycja kompilacji. `gole: null` = zwiad zrobi most przy tworzeniu. */
+interface Pozycja { mecz: Mecz; gole: Gol[] | null; zrodla: string[] }
 interface Odcinek {
-  id: string; stan: string; powod: string | null; mecz: Mecz; gole: Gol[]; narrator: string; wspolprowadzacy?: string[]; wspol?: string | null; wideo?: string; jezyk: string;
+  id: string; stan: string; powod: string | null; mecz: Mecz; mecze?: Mecz[]; gole: Gol[]; narrator: string; wspolprowadzacy?: string[]; wspol?: string | null; wideo?: string; jezyk: string;
   etapy: Record<string, { stan: string; powod?: string }>; scenariusz: Scenariusz | null; obrazy: { intro: string; gole: { karta: string; scena: string }[]; wynik: string } | null;
   uwagi: string[]; plik: string | null; publikacja: { id: string | null } | null; studio?: { plik: string; publikacja: { id: string | null } | null } | null; utworzono: string;
 }
 interface Narrator { imie: string; emoji: string; temperament: string; rola?: string }
-interface Stan { odcinki: Odcinek[]; ustawienia: { jezyk: string; narrator: string; liga: number }; ligi: Record<string, string>; jezyki: Record<string, string>; narratorzy: Record<string, Narrator>; wideo?: Record<string, string>; maxWspol?: number; kanal: { kanalId?: string | null } | null }
+interface Stan { maxMeczow?: number; odcinki: Odcinek[]; ustawienia: { jezyk: string; narrator: string; liga: number }; ligi: Record<string, string>; jezyki: Record<string, string>; narratorzy: Record<string, Narrator>; wideo?: Record<string, string>; maxWspol?: number; kanal: { kanalId?: string | null } | null }
 interface Glosy { katedra: { id: string; nazwa: string; przewod: string }[]; voicestudio: { zywe: boolean; profile: { id: string; nazwa: string }[] } }
 
 const ETAPY = ['scenariusz', 'obrazy', 'segmenty', 'sklejenie', 'publikacja'];
 const ZNAK: Record<string, string> = { gotowy: '✓', robi: '⟳', blad: '✕', czeka: '·', pominiety: '–' };
 /** Współprowadzący odcinka — nowe pole albo starszy pojedynczy `wspol`. */
 export const wspolOdcinka = (o: { wspolprowadzacy?: string[]; wspol?: string | null }): string[] => (o.wspolprowadzacy?.length ? o.wspolprowadzacy : o.wspol ? [o.wspol] : []);
+/** Odmiana po polsku: 1 mecz, 2–4 mecze, 5 meczów (12–14 też „meczów”). */
+export function odmiana(n: number, jeden: string, kilka: string, wiele: string): string {
+  if (n === 1) return jeden;
+  const d = n % 10, s = n % 100;
+  return d >= 2 && d <= 4 && (s < 12 || s > 14) ? kilka : wiele;
+}
 /** Przełącz współprowadzącego: dodaj na koniec (gdy jest miejsce i nie jest prowadzącym) albo zdejmij. */
 export function przelaczWspol(lista: string[], id: string, prowadzacy: string, max = 3): string[] {
   if (id === prowadzacy) return lista;
@@ -55,6 +63,7 @@ async function api<T>(u: string, init?: RequestInit): Promise<T> {
 export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }: { doStudia: (id: string) => void; komunikat: (t: string, blad?: boolean) => void }) {
   const S = {
     stan: null as Stan | null, mecze: [] as Mecz[], mecz: null as Mecz | null, gole: null as Gol[] | null, zrodla: [] as string[],
+    komp: [] as Pozycja[],   // ⚽⚽ kompilacja: kilka meczów w jednym odcinku
     narrator: '', wspol: [] as string[], wideo: 'napisy', pracuje: null as string | null, otwarty: null as string | null,
     edycja: null as Scenariusz | null, kanaly: [] as { id: string; nazwa: string }[], glosy: null as Glosy | null, glosyStada: {} as Record<string, { profil?: string; voicestudio?: string }>,
   };
@@ -107,24 +116,53 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
     wynik.append(el('div', { class: 'rzad' }, ligi,
       el('button', { class: 'przycisk', disabled: !!S.pracuje, onclick: zajety('mecze', async () => { S.mecze = (await api<{ mecze: Mecz[] }>(`/api/gol-dnia/mecze?liga=${st.ustawienia.liga}`)).mecze; S.mecz = null; S.gole = null; komunikat(`📋 ${S.mecze.length} meczów ${st.ligi[st.ustawienia.liga] ?? ''}`); }) }, S.pracuje === 'mecze' ? '⟳' : '📋 Ostatnie mecze'),
       el('button', { class: 'przycisk', onclick: () => { S.mecz = { id: `r-${Date.now().toString(36)}`, liga: st.ligi[st.ustawienia.liga] ?? null, data: new Date().toISOString().slice(0, 10), gospodarze: '', goscie: '', wynik: [0, 0] }; S.gole = null; rysuj(); } }, '✎ Mecz ręcznie')));
-    if (S.mecze.length) wynik.append(el('div', { class: 'mecze' }, S.mecze.map((m) => el('button', { class: `mecz${S.mecz?.id === m.id ? ' wybrany' : ''}`, onclick: () => { S.mecz = m; S.gole = null; S.zrodla = []; rysuj(); } }, el('small', {}, m.data ?? ''), ` ${m.gospodarze} `, el('b', {}, `${m.wynik[0]}:${m.wynik[1]}`), ` ${m.goscie}`))));
+    if (S.mecze.length) wynik.append(el('div', { class: 'mecze' }, S.mecze.map((m) => {
+      const wKomp = S.komp.some((x) => x.mecz.id === m.id);
+      return el('div', { class: 'meczWiersz' },
+        el('button', { class: `mecz${S.mecz?.id === m.id ? ' wybrany' : ''}`, onclick: () => { S.mecz = m; S.gole = null; S.zrodla = []; rysuj(); } }, el('small', {}, m.data ?? ''), ` ${m.gospodarze} `, el('b', {}, `${m.wynik[0]}:${m.wynik[1]}`), ` ${m.goscie}`),
+        el('button', { class: `chip${wKomp ? ' wybrany' : ''}`, title: wKomp ? 'Zdejmij z kompilacji' : 'Dodaj do kompilacji (kilka meczów w jednym odcinku)', onclick: () => przelaczKomp({ mecz: m, gole: null, zrodla: [] }) }, wKomp ? '✓⚽⚽' : '＋⚽⚽'));
+    })));
     return wynik;
+  }
+
+  function przelaczKomp(p: Pozycja): void {
+    const i = S.komp.findIndex((x) => x.mecz.id === p.mecz.id);
+    if (i >= 0) S.komp.splice(i, 1);
+    else if (S.komp.length >= (S.stan?.maxMeczow ?? 6)) { komunikat(`⚽⚽ Kompilacja: najwyżej ${S.stan?.maxMeczow ?? 6} meczów.`, true); return; }
+    else S.komp.push(p);
+    rysuj();
+  }
+  /** ⚽⚽ Kompilacja: każdy mecz z faktami osobno (zwiad tu albo przy tworzeniu, albo wpisane). */
+  function sekcjaKompilacji(): HTMLElement | null {
+    if (!S.komp.length) return null;
+    return el('div', { class: 'info komp' },
+      el('div', { class: 'rzad' }, el('b', {}, `⚽⚽ Kompilacja — ${S.komp.length}/${S.stan?.maxMeczow ?? 6} meczów`), el('small', {}, S.komp.length < 2 ? 'dodaj jeszcze co najmniej jeden mecz (＋⚽⚽ przy meczu)' : 'jeden scenariusz: intro, zapowiedź każdego meczu z jego golami, outro; oprawa z klocków Klocki Football')),
+      S.komp.map((p) => edytorFaktow(p, () => przelaczKomp(p))));
   }
 
   function sekcjaFaktow(): HTMLElement | null {
     const m = S.mecz; if (!m) return null;
+    const box = edytorFaktow(S as unknown as Pozycja, null);
+    const wKomp = S.komp.some((x) => x.mecz.id === m.id);
+    box.append(el('div', { class: 'rzad' }, el('button', { class: 'przycisk', onclick: () => { if (!wKomp) { przelaczKomp({ mecz: m, gole: S.gole, zrodla: S.zrodla }); S.mecz = null; S.gole = null; rysuj(); } } , disabled: wKomp || !m.gospodarze || !m.goscie }, wKomp ? '✓ w kompilacji' : '＋⚽⚽ do kompilacji')));
+    return box;
+  }
+
+  /** Edytor jednego meczu: drużyny (mecz ręczny), 🔭 zwiad, ✎ gole, źródła. */
+  function edytorFaktow(poz: Pozycja, usun: (() => void) | null): HTMLElement {
+    const m = poz.mecz;
     const box = el('div', { class: 'info' });
     if (m.id.startsWith('r-')) {
       const pole2 = (v: string, ph: string, f: (x: string) => void) => el('input', { type: 'text', value: v, placeholder: ph, class: 'krotkie', oninput: (e) => f((e.target as HTMLInputElement).value) });
       const liczba = (i: 0 | 1) => el('input', { type: 'number', min: 0, max: 20, value: m.wynik[i], class: 'liczba', oninput: (e) => { m.wynik[i] = Number((e.target as HTMLInputElement).value) || 0; } });
       box.append(el('div', { class: 'rzad' }, pole2(m.gospodarze, 'gospodarze', (x) => { m.gospodarze = x; }), liczba(0), ':', liczba(1), pole2(m.goscie, 'goście', (x) => { m.goscie = x; }), el('input', { type: 'date', value: m.data ?? '', oninput: (e) => { m.data = (e.target as HTMLInputElement).value; } })));
-    } else box.append(el('div', {}, el('b', {}, `${m.gospodarze} ${m.wynik[0]}:${m.wynik[1]} ${m.goscie}`), ` ${m.data ?? ''}`));
+    } else box.append(el('div', { class: 'rzad' }, el('b', {}, `${m.gospodarze} ${m.wynik[0]}:${m.wynik[1]} ${m.goscie}`), ` ${m.data ?? ''}`, usun && el('button', { class: 'przycisk maly usun', title: 'Zdejmij z kompilacji', onclick: usun }, '✕')));
     box.append(el('div', { class: 'rzad' },
-      el('button', { class: 'przycisk', disabled: !!S.pracuje, onclick: zajety('fakty', async () => { const d = await api<{ gole: Gol[]; zrodla: string[]; dostawca?: string | null; pominieci?: string[] }>('/api/gol-dnia/fakty', { method: 'POST', body: JSON.stringify({ mecz: m }) }); S.gole = d.gole; S.zrodla = d.zrodla; komunikat(`⚽ ${d.gole.length} bramek, zgodne z wynikiem${d.dostawca ? ` · zwiad: ${d.dostawca}` : ''}${d.pominieci?.length ? ` (wcześniej: ${d.pominieci.join(' · ')})` : ''}`); }) }, S.pracuje === 'fakty' ? '⟳ Zwiadowca szuka…' : '🔭 Zbierz fakty bramek'),
-      el('button', { class: 'przycisk', onclick: () => { S.gole = Array.from({ length: m.wynik[0] + m.wynik[1] }, (_, i) => ({ minuta: '', strzelec: '', druzyna: i < m.wynik[0] ? 'gospodarze' : 'goscie', asysta: null, opis: null })); rysuj(); } }, '✎ Wpiszę sam')));
+      el('button', { class: 'przycisk', disabled: !!S.pracuje, onclick: zajety('fakty', async () => { const d = await api<{ gole: Gol[]; zrodla: string[]; dostawca?: string | null; pominieci?: string[] }>('/api/gol-dnia/fakty', { method: 'POST', body: JSON.stringify({ mecz: m }) }); poz.gole = d.gole; poz.zrodla = d.zrodla; komunikat(`⚽ ${m.gospodarze} – ${m.goscie}: ${d.gole.length} ${odmiana(d.gole.length, 'bramka', 'bramki', 'bramek')}, zgodne z wynikiem${d.dostawca ? ` · zwiad: ${d.dostawca}` : ''}${d.pominieci?.length ? ` (wcześniej: ${d.pominieci.join(' · ')})` : ''}`); }) }, S.pracuje === 'fakty' ? '⟳ Zwiadowca szuka…' : '🔭 Zbierz fakty bramek'),
+      el('button', { class: 'przycisk', onclick: () => { poz.gole = Array.from({ length: m.wynik[0] + m.wynik[1] }, (_, i) => ({ minuta: '', strzelec: '', druzyna: i < m.wynik[0] ? 'gospodarze' : 'goscie', asysta: null, opis: null })); rysuj(); } }, '✎ Wpiszę sam')));
     box.append(el('div', { class: 'uwaga' }, 'Zwiadowca = wyszukiwanie w sieci kluczem chmury z Kibla — kolejność z trybu Katedry (auto: Claude → Gemini); gdy jeden padnie (limit, błąd), pyta drugiego. Model lokalny nie przeszuka internetu — wtedy „✎ Wpiszę sam”. Liczba goli musi zgadzać się z wynikiem.'));
-    if (S.gole) {
-      S.gole.forEach((g, i) => {
+    if (poz.gole) {
+      poz.gole.forEach((g) => {
         const zmien = (k: keyof Gol) => (e: Event) => { (g as unknown as Record<string, unknown>)[k] = (e.target as HTMLInputElement).value || null; };
         const druz = el('select', { onchange: zmien('druzyna') }, el('option', { value: 'gospodarze' }, m.gospodarze || 'gospodarze'), el('option', { value: 'goscie' }, m.goscie || 'goście'));
         druz.value = g.druzyna ?? 'gospodarze';
@@ -134,7 +172,7 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
           el('input', { type: 'text', value: g.asysta ?? '', placeholder: 'asysta', class: 'krotkie', oninput: zmien('asysta') }),
           el('input', { type: 'text', value: g.opis ?? '', placeholder: 'opis akcji', class: 'dlugie', oninput: zmien('opis') })));
       });
-      if (S.zrodla.length) box.append(el('div', { class: 'uwaga' }, `źródła: ${S.zrodla.slice(0, 4).map((z) => z.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]).join(', ')}`));
+      if (poz.zrodla.length) box.append(el('div', { class: 'uwaga' }, `źródła: ${poz.zrodla.slice(0, 4).map((z) => z.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]).join(', ')}`));
     }
     return box;
   }
@@ -156,12 +194,18 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
     box.append(el('details', {}, el('summary', {}, '🗣️ Głosy składu (Głosy Stada pod id)'), [S.narrator, ...S.wspol].map(wyborGlosu)));
     const wideo = el('select', { onchange: (e) => { S.wideo = (e.target as HTMLSelectElement).value; } }, Object.entries(st.wideo ?? { napisy: '🎞️ kadry z napisami' }).map(([k, v]) => el('option', { value: k }, v)));
     wideo.value = S.wideo;
-    const gotowe = !!S.mecz && !!S.gole && S.gole.every((g) => g.strzelec && g.minuta);
+    const komp = S.komp.length >= 2;
+    const pelne = (g: Gol[] | null) => !g || g.every((x) => x.strzelec && x.minuta);
+    const gotowe = komp ? S.komp.every((p) => pelne(p.gole)) : !!S.mecz && !!S.gole && S.gole.every((g) => g.strzelec && g.minuta);
     box.append(el('div', { class: 'rzad' }, el('label', { class: 'inline' }, 'wideo ', wideo),
       el('button', { class: 'przycisk glowny', disabled: !!S.pracuje || !gotowe, onclick: zajety('odcinek', async () => {
-        const d = await api<{ odcinek: Odcinek }>('/api/gol-dnia', { method: 'POST', body: JSON.stringify({ mecz: S.mecz, gole: S.gole ?? undefined, narrator: S.narrator, wspolprowadzacy: S.wspol, wideo: S.wideo }) });
-        komunikat('⚽ Odcinek w kolejce — scenariusz, obrazy FLUX, potem głos albo Studio.'); S.otwarty = d.odcinek.id; S.mecz = null; S.gole = null; await odswiez();
-      }) }, S.pracuje === 'odcinek' ? '⟳' : `🎬 Zrób odcinek — ${[S.narrator, ...S.wspol].map(imie).join(' & ')}`)));
+        const cialo = komp
+          ? { kompilacja: S.komp.map((p) => ({ mecz: p.mecz, gole: p.gole ?? undefined })), narrator: S.narrator, wspolprowadzacy: S.wspol, wideo: S.wideo }
+          : { mecz: S.mecz, gole: S.gole ?? undefined, narrator: S.narrator, wspolprowadzacy: S.wspol, wideo: S.wideo };
+        if (komp) komunikat(`⚽⚽ Zbieram fakty ${S.komp.filter((p) => !p.gole).length} meczów bez wpisanych goli i tworzę kompilację…`);
+        const d = await api<{ odcinek: Odcinek }>('/api/gol-dnia', { method: 'POST', body: JSON.stringify(cialo) });
+        komunikat(`${komp ? '⚽⚽ Kompilacja' : '⚽ Odcinek'} w kolejce — scenariusz, obrazy FLUX, potem głos albo Studio.`); S.otwarty = d.odcinek.id; S.mecz = null; S.gole = null; if (komp) S.komp = []; await odswiez();
+      }) }, S.pracuje === 'odcinek' ? '⟳' : `🎬 ${komp ? `Zrób kompilację (${S.komp.length} ${odmiana(S.komp.length, 'mecz', 'mecze', 'meczów')})` : 'Zrób odcinek'} — ${[S.narrator, ...S.wspol].map(imie).join(' & ')}`)));
     return box;
   }
 
@@ -169,7 +213,7 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
     const sklad = [o.narrator, ...wspolOdcinka(o)];
     const tu = S.otwarty === o.id;
     const glowa = el('button', { class: 'odcinekGlowa', onclick: () => { S.otwarty = tu ? null : o.id; S.edycja = null; rysuj(); } },
-      el('span', {}, sklad.map((k) => N()[k]?.emoji ?? '').join(''), ' ', el('b', {}, `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}`), el('small', {}, ` · ${sklad.map((k) => N()[k]?.imie ?? k).join(' & ')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}`)),
+      el('span', {}, sklad.map((k) => N()[k]?.emoji ?? '').join(''), ' ', el('b', {}, (o.mecze?.length ?? 0) > 1 ? `⚽⚽ ${o.mecze!.map((m) => `${m.gospodarze} ${m.wynik[0]}:${m.wynik[1]} ${m.goscie}`).join(' · ')}` : `${o.mecz.gospodarze} ${o.mecz.wynik[0]}:${o.mecz.wynik[1]} ${o.mecz.goscie}`), el('small', {}, ` · ${sklad.map((k) => N()[k]?.imie ?? k).join(' & ')} · ${o.jezyk}${o.wideo === 'studio' ? ' · 🎥' : ''}`)),
       el('code', {}, `${ETAPY.map((e) => ZNAK[o.etapy[e]?.stan] ?? '·').join(' ')} ${o.stan === 'gotowy' ? '✅' : o.stan === 'blad' ? '⚠' : o.stan === 'studio' ? '🎥' : '⟳'}`));
     const w = el('div', { class: 'odcinek' }, glowa);
     if (!tu) return w;
@@ -180,6 +224,7 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
     if (o.obrazy) w.append(el('div', { class: 'obrazy' }, [o.obrazy.intro, ...o.obrazy.gole.flatMap((g) => [g.karta, g.scena]), o.obrazy.wynik].map((p) => el('img', { src: `/api/gol-dnia/${o.id}/obraz/${p}`, alt: p }))));
     if (o.scenariusz && !S.edycja) {
       const kw = el('div', { class: 'scenariusz' }, el('div', {}, el('b', {}, 'Intro: '), o.scenariusz.intro));
+      (o.scenariusz.mecze ?? []).forEach((z, k) => kw.append(el('div', {}, el('b', {}, `Mecz ${k + 1} (${o.mecze?.[k]?.gospodarze ?? ''} – ${o.mecze?.[k]?.goscie ?? ''}): `), z)));
       o.scenariusz.gole.forEach((g, i) => kw.append(el('div', {}, el('b', {}, `${o.gole[i]?.minuta}' ${o.gole[i]?.strzelec}: `), g.przed, ' ', el('i', {}, `„${g.okrzyk}”`), ' ', g.po)));
       kw.append(el('div', {}, el('b', {}, 'Outro: '), o.scenariusz.outro));
       w.append(kw);
@@ -188,6 +233,7 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
       const e = S.edycja;
       const ta = (v: string, f: (x: string) => void) => el('textarea', { rows: 2, oninput: (x) => f((x.target as HTMLTextAreaElement).value) }, v);
       w.append(el('div', { class: 'edycja' }, el('small', {}, 'Intro'), ta(e.intro, (x) => { e.intro = x; }),
+        (e.mecze ?? []).map((z, k) => el('input', { type: 'text', value: z, placeholder: `zapowiedź meczu ${k + 1}`, oninput: (x) => { e.mecze![k] = (x.target as HTMLInputElement).value; } })),
         e.gole.flatMap((g, i) => (['przed', 'okrzyk', 'po', 'scena'] as const).map((k) => el('input', { type: 'text', value: g[k], placeholder: `${i + 1} ${k}`, oninput: (x) => { g[k] = (x.target as HTMLInputElement).value; } }))),
         el('small', {}, 'Outro'), ta(e.outro, (x) => { e.outro = x; }),
         el('div', { class: 'rzad' },
@@ -222,7 +268,7 @@ export function utworzZakladkeGolDnia(pole: HTMLElement, { doStudia, komunikat }
       el('div', { class: 'rzad' }, jezyk, kanal),
       el('p', { class: 'uwaga' }, 'Obraz nie pochodzi z nagrań meczów — Katedra rysuje gole z FAKTÓW (wynik z TheSportsDB, strzelcy od Zwiadowcy ze źródłami, sprawdzeni wynikiem). Stworki TeOgochi w barwach drużyn, bez prawdziwych twarzy i herbów.'),
       el('h3', {}, '1. Mecz'), sekcjaMeczu(st),
-      S.mecz ? el('h3', {}, '2. Fakty i skład') : null, sekcjaFaktow(), S.mecz ? sekcjaSkladu(st) : null,
+      S.mecz || S.komp.length ? el('h3', {}, '2. Fakty i skład') : null, sekcjaFaktow(), sekcjaKompilacji(), S.mecz || S.komp.length >= 2 ? sekcjaSkladu(st) : null,
       el('h3', {}, `Odcinki (${st.odcinki.length})`), ...st.odcinki.slice(0, 15).map(odcinekWiersz),
     ] as (Node | null)[]).filter((x): x is Node => !!x));
   }

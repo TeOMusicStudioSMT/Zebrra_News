@@ -47,6 +47,7 @@
     #golDnia .mecz { text-align: left; background: #0b1220; color: var(--tekst); border: 1px solid #1e293b; border-radius: 8px; padding: 5px 7px; cursor: pointer; font: inherit; font-size: 12.5px; }
     #golDnia .mecz.wybrany { border-color: var(--akcent); background: #052e16; }
     #golDnia .mecz small { color: var(--przyg); }
+    #golDnia .meczWiersz { display: flex; gap: 4px; align-items: stretch; } #golDnia .meczWiersz .mecz { flex: 1; } #golDnia .info.komp { border: 1px solid #166534; }
     .chip { background: #0f172a; color: var(--tekst); border: 1px solid #334155; border-radius: 16px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12.5px; }
     .chip.wybrany { background: #14532d; border-color: var(--akcent); }
     #golDnia small { color: var(--przyg); }
@@ -73,6 +74,8 @@
       <div id="golDnia" class="ukryty"></div>
       <div id="studio">
       <p class="pod">Studio 3D programu ⚽ Gol Dnia. Prowadzą Gol Donna 🦓 i Zlat Kadabra 🦁 (albo narrator ze stada). Ekrany pokazują mecz z FAKTÓW — nasze odznaki-monogramy w barwach drużyn, nie herby klubów; sceny gola narysował FLUX.</p>
+      <label for="studioRodzaj">🏟️ Studio</label>
+      <select id="studioRodzaj"></select>
       <label for="odcinek">Odcinek</label>
       <select id="odcinek"></select>
       <div class="info" id="opis">Wczytuję odcinki z mostu…</div>

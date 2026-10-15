@@ -11,7 +11,14 @@ import { kontrast, zawin, type Barwy, type Ekran, type Gol, type Mecz } from './
 
 const W = 2048, H = 512, PANELI = 8;
 
-export interface DaneEkranow { id: string; mecz: Mecz; gole: Gol[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; jezyk: string }
+export interface MeczEkranow { mecz: Mecz; barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
+/** `mecze` = kompilacja (kilka meczów w odcinku); pola mecz/barwy/monogramy = mecz pokazywany teraz. */
+export interface DaneEkranow { id: string; mecz: Mecz; gole: Gol[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; jezyk: string; mecze?: MeczEkranow[] }
+/** Dane z meczem nr `k` kompilacji na wierzchu (pojedynczy mecz = bez zmian). */
+export function widokMeczu(d: DaneEkranow, k: number): DaneEkranow {
+  const m = d.mecze?.[k];
+  return m ? { ...d, mecz: m.mecz, barwy: m.barwy, monogramy: m.monogramy } : d;
+}
 export interface Ekrany { pokaz(e: Ekran | null): void; dane(d: DaneEkranow): void; rysuj(dt: number, energia: number, akcent: string | null): void; zniszcz(): void }
 
 /** Odznaka-monogram (nasz wzór, nie herb): tarcza, barwa 1, pas barwy 2, monogram w kontrastowym kolorze. */
@@ -38,7 +45,7 @@ export function rysujOdznake(g: CanvasRenderingContext2D, x: number, y: number, 
   g.restore();
 }
 
-export function utworzEkrany(scena: THREE.Scene): Ekrany {
+export function utworzEkrany(scena: THREE.Object3D): Ekrany {
   const plotno = document.createElement('canvas');
   plotno.width = W; plotno.height = H;
   const g = plotno.getContext('2d')!;
@@ -60,7 +67,8 @@ export function utworzEkrany(scena: THREE.Scene): Ekrany {
     scena.add(s); rama.push(s);
   }
 
-  let d: DaneEkranow | null = null;
+  let baza: DaneEkranow | null = null;
+  let d: DaneEkranow | null = null;   // baza z meczem bieżącego ekranu na wierzchu (kompilacja)
   let co: Ekran | null = null;
   let czas = 0, odZmiany = 0;
   const obrazy = new Map<string, HTMLImageElement>();
@@ -103,6 +111,7 @@ export function utworzEkrany(scena: THREE.Scene): Ekrany {
 
   function rysuj(dt: number, energia: number, akcent: string | null): void {
     czas += dt; odZmiany += dt;
+    d = baza && co ? widokMeczu(baza, co.mecz ?? 0) : baza;
     const puls = 0.5 + 0.5 * Math.sin(czas * (2 + energia * 6));
     // tło: noc stadionu, pasy murawy i poświata w barwie akcentu (oś Kompozytora albo barwa drużyny)
     const tlo = g.createLinearGradient(0, 0, 0, H);
@@ -151,6 +160,18 @@ export function utworzEkrany(scena: THREE.Scene): Ekrany {
       // środek łuku jest w kadrze kamery — tam pasek z faktami gola
       tekst(`${gol?.minuta ?? ''}'  ${gol?.strzelec ?? ''}${gol?.asysta ? `  ·  ${en() ? 'assist' : 'asysta'}: ${gol.asysta}` : ''}`, W / 2 - 120, H - 55, 44, '#ffffff', 800, 'right');
       tekst(`${d.monogramy.gospodarze} ${co.wynikPo[0]}:${co.wynikPo[1]} ${d.monogramy.goscie}`, W / 2 + 120, H - 55, 48, '#fde047', 900, 'left');
+    } else if (baza?.mecze && baza.mecze.length > 1) {
+      // kompilacja: tablica wszystkich wyników — odznaki-monogramy, nie herby
+      const n = baza.mecze.length, wiersz = Math.min(110, (H - 110) / n);
+      tekst(en() ? `FULL TIME · ${n} MATCHES` : `KONIEC · ${n} ${n >= 2 && n <= 4 ? 'MECZE' : 'MECZÓW'}`, W / 2, 50, 40, '#86efac', 800);
+      baza.mecze.forEach((m, i) => {
+        const y = 100 + wiersz * (i + 0.5);
+        rysujOdznake(g, W / 2 - 330, y, wiersz * 0.36, m.barwy.gospodarze, m.monogramy.gospodarze);
+        rysujOdznake(g, W / 2 + 330, y, wiersz * 0.36, m.barwy.goscie, m.monogramy.goscie);
+        tekst(m.mecz.gospodarze, W / 2 - 400, y, wiersz * 0.36, '#e2e8f0', 700, 'right');
+        tekst(m.mecz.goscie, W / 2 + 400, y, wiersz * 0.36, '#e2e8f0', 700, 'left');
+        tekst(`${m.mecz.wynik[0]} : ${m.mecz.wynik[1]}`, W / 2, y + 2, wiersz * 0.55, '#ffffff', 900);
+      });
     } else {
       tekst(en() ? 'FULL TIME' : 'KONIEC MECZU', W / 2, 70, 46, '#86efac', 800);
       wynikPanel(W / 2, H / 2 + 20, d.mecz.wynik, 1.5);
@@ -163,7 +184,7 @@ export function utworzEkrany(scena: THREE.Scene): Ekrany {
 
   return {
     pokaz(e) { if (JSON.stringify(e) !== JSON.stringify(co)) { co = e; odZmiany = 0; } },
-    dane(x) { d = x; obrazy.clear(); },
+    dane(x) { baza = x; d = x; obrazy.clear(); },
     rysuj,
     zniszcz() { ekran.geometry.dispose(); (ekran.material as THREE.Material).dispose(); tekstura.dispose(); for (const s of rama) s.geometry.dispose(); ramaMat.dispose(); },
   };

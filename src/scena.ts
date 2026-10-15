@@ -7,10 +7,11 @@
  * klatce dochodzą belki: logo programu, wynik na żywo i napis z imieniem mówcy — nagranie = dokładnie ten kadr.
  */
 import * as THREE from 'three';
-import { utworzEkrany, rysujOdznake, type DaneEkranow, type Ekrany } from './ekrany';
+import { utworzEkrany, rysujOdznake, widokMeczu, type DaneEkranow, type Ekrany } from './ekrany';
 import { zawin, type Ekran } from './plan';
 import type { Prowadzacy, Chwila } from './prowadzacy';
 import type { StanUst } from './usta';
+import { OBRAZ_STUDIA, LINIA_STOLU, PANELE, okladka, naKadr, kameraStolu, miejscaFuturystyczne, type RodzajStudia } from './futurystyczne';
 
 export const SZER = 1280, WYS = 720;
 
@@ -41,12 +42,17 @@ function napisLed(tekst: string): THREE.CanvasTexture {
 export interface KadrStanu {
   ekran: Ekran | null; mowca: string | null; chwila: Chwila; napis: { imie: string; kolor: string; tekst: string } | null;
   energia: number; akcent: string | null; wynik: [number, number] | null;
+  /** Mecz kompilacji, którego wynik pokazuje belka (0 = jedyny). */
+  mecz?: number;
 }
 export interface Scena {
   kadr: HTMLCanvasElement;
   ekrany: Ekrany;
   dane(d: DaneEkranow): void;
   ustawProwadzacych(p: Prowadzacy[], miejsca: number[]): void;
+  /** 🏟️ klasyczne 3D albo 🌌 futurystyczne (kadr Suwerena, prowadzący za stołem). */
+  ustawStudio(r: RodzajStudia): void;
+  studio(): RodzajStudia;
   klatka(dt: number, s: KadrStanu, usta: (kto: string) => StanUst | null): void;
   zniszcz(): void;
 }
@@ -55,7 +61,7 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
   kadr.width = SZER; kadr.height = WYS;
   const k2 = kadr.getContext('2d')!;
   const gl = document.createElement('canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, preserveDrawingBuffer: false });
+  const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, preserveDrawingBuffer: false });
   renderer.setPixelRatio(1); renderer.setSize(SZER, WYS, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -63,15 +69,22 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
   scena.background = new THREE.Color('#030712');
   scena.fog = new THREE.Fog('#030712', 12, 26);
   const kamera = new THREE.PerspectiveCamera(38, SZER / WYS, 0.1, 60);
+  // 🌌 studio futurystyczne: kamera ortograficzna — głowa u góry, biodra na linii stołu obrazu
+  const ko = kameraStolu();
+  const kameraStol = new THREE.OrthographicCamera(ko.left, ko.right, ko.top, ko.bottom, 0.1, 60);
+  kameraStol.position.set(0, 0, 10);
+  // wnętrze studia 3D — w futurystycznym chowane (tłem jest obraz)
+  const wnetrze = new THREE.Group();
+  scena.add(wnetrze);
 
   // podłoga i murawa
   const podloga = new THREE.Mesh(new THREE.CircleGeometry(16, 64), new THREE.MeshStandardMaterial({ color: '#05070d', roughness: 0.18, metalness: 0.7 }));
-  podloga.rotation.x = -Math.PI / 2; podloga.receiveShadow = true; scena.add(podloga);
+  podloga.rotation.x = -Math.PI / 2; podloga.receiveShadow = true; wnetrze.add(podloga);
   const trawa = murawa();
   const scenaKolo = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.5, 0.12, 64), [new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.6, roughness: 0.3 }), new THREE.MeshStandardMaterial({ map: trawa, roughness: 0.85 }), new THREE.MeshStandardMaterial({ color: '#0f172a' })]);
-  scenaKolo.position.y = 0.06; scenaKolo.receiveShadow = true; scena.add(scenaKolo);
+  scenaKolo.position.y = 0.06; scenaKolo.receiveShadow = true; wnetrze.add(scenaKolo);
   const obwodka = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.025, 8, 96), new THREE.MeshBasicMaterial({ color: '#22c55e', toneMapped: false }));
-  obwodka.rotation.x = Math.PI / 2; obwodka.position.y = 0.125; scena.add(obwodka);
+  obwodka.rotation.x = Math.PI / 2; obwodka.position.y = 0.125; wnetrze.add(obwodka);
   // stół prezenterski z pasem LED
   const ledTekst = napisLed('🦓 ZEBRRA FOOTBALL · GOL DNIA');
   const stol = new THREE.Group();
@@ -81,13 +94,13 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
   front.position.set(0, 0.4, 0.42); stol.add(front);
   const korpus = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.68, 0.8), new THREE.MeshStandardMaterial({ color: '#0b1220', roughness: 0.4, metalness: 0.5 }));
   korpus.position.y = 0.36; stol.add(korpus);
-  stol.position.set(0, 0.12, 1.45); scena.add(stol);
+  stol.position.set(0, 0.12, 1.45); wnetrze.add(stol);
   // światło: ogólne, kontra, reflektory na kratownicy (z widocznymi stożkami)
   scena.add(new THREE.HemisphereLight('#a5b4fc', '#0b1020', 0.55));
   const klucz = new THREE.DirectionalLight('#fff7ed', 1.6); klucz.position.set(3, 7, 6); klucz.castShadow = true; klucz.shadow.mapSize.set(1024, 1024); scena.add(klucz);
   const kontra = new THREE.DirectionalLight('#60a5fa', 0.9); kontra.position.set(-4, 5, -6); scena.add(kontra);
   const krata = new THREE.Mesh(new THREE.BoxGeometry(10, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.8, roughness: 0.3 }));
-  krata.position.set(0, 5.6, 2.2); scena.add(krata);
+  krata.position.set(0, 5.6, 2.2); wnetrze.add(krata);
   const stozkiMat: THREE.MeshBasicMaterial[] = [];
   const reflektory: THREE.SpotLight[] = [];
   for (const [i, x] of [-3.6, -1.2, 1.2, 3.6].entries()) {
@@ -100,17 +113,81 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
     const st = new THREE.Mesh(new THREE.ConeGeometry(1.9, 5.4, 32, 1, true), m);
     st.position.set(x * 0.67, 2.8, 1.2);
     st.lookAt(sp.position); st.rotateX(Math.PI / 2);
-    scena.add(st);
+    wnetrze.add(st);
     const lampa = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.3, 16), new THREE.MeshStandardMaterial({ color: '#111827', emissive: kol, emissiveIntensity: 0.6 }));
-    lampa.position.copy(sp.position); scena.add(lampa);
+    lampa.position.copy(sp.position); wnetrze.add(lampa);
   }
-  const ekrany = utworzEkrany(scena);
+  const ekrany = utworzEkrany(wnetrze);
 
   let prowadzacy: Prowadzacy[] = [];
   let miejsca: number[] = [0];
   const cel = new THREE.Vector3(0, 1.45, 0), poz = new THREE.Vector3(0, 2.0, 7.4);
   const celC = cel.clone(), pozC = poz.clone();
   let t = 0, dane: DaneEkranow | null = null;
+  let rodzaj: RodzajStudia = 'klasyczne';
+  const tlo = new Image(); tlo.decoding = 'async';
+  const tloGotowe = () => tlo.complete && tlo.naturalWidth > 0;
+  const obrazy = new Map<string, HTMLImageElement>();
+  const obrazOdcinka = (plik: string | null): HTMLImageElement | null => {
+    if (!plik || !dane) return null;
+    const u = `/api/gol-dnia/${dane.id}/obraz/${plik}`;
+    let im = obrazy.get(u);
+    if (!im) { im = new Image(); im.src = u; obrazy.set(u, im); }
+    return im.complete && im.naturalWidth ? im : null;
+  };
+
+  /** Pozycje prowadzących: klasyczne (miejsca z plan.ts, na scenie) albo za stołem z obrazu. */
+  function rozstaw(): void {
+    const fut = rodzaj === 'futurystyczne';
+    const m = fut ? miejscaFuturystyczne(prowadzacy.length, okladka(tlo.naturalWidth || 3168, tlo.naturalHeight || 1344, SZER, WYS), SZER, ko) : miejsca;
+    prowadzacy.forEach((x, i) => {
+      x.grupa.position.set(m[i] ?? 0, fut ? 0 : 0.12, fut ? 0 : 0.25);
+      x.grupa.rotation.y = fut ? -(m[i] ?? 0) * 0.08 : -(m[i] ?? 0) * 0.16;   // lekko do środka
+    });
+  }
+
+  /** 🌌 Hologram na szybie studia: lewy = fakty meczu (odznaki-monogramy, wynik, strzelec), prawy = scena gola z FLUX. */
+  function rysujHolo(s: KadrStanu, o: { x: number; y: number; w: number; h: number }): void {
+    const prost = (p: { x0: number; x1: number; y0: number; y1: number }) => { const [x0, y0] = naKadr(p.x0, p.y0, o), [x1, y1] = naKadr(p.x1, p.y1, o); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
+    const L = prost(PANELE.lewy), P = prost(PANELE.prawy);
+    const dm = dane ? widokMeczu(dane, s.mecz ?? 0) : null;
+    const en = dane?.jezyk === 'en';
+    const puls = 0.85 + 0.15 * Math.sin(t * 3);
+    k2.save();
+    for (const r of [L, P]) { k2.fillStyle = 'rgba(2,12,22,0.82)'; k2.fillRect(r.x, r.y, r.w, r.h); k2.strokeStyle = `rgba(110,231,183,${0.55 * puls})`; k2.lineWidth = 2; k2.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); }
+    k2.textAlign = 'center'; k2.textBaseline = 'middle';
+    const tekst = (t2: string, x: number, y: number, px: number, kolor = '#e0fdf4', waga = 800) => { k2.font = `${waga} ${px}px system-ui, sans-serif`; k2.fillStyle = kolor; k2.fillText(t2, x, y, L.w - 14); };
+    const cx = L.x + L.w / 2;
+    if (!dm || !s.ekran) { tekst('ZEBRRA', cx, L.y + L.h * 0.42, 30, '#ffffff', 900); tekst('FOOTBALL', cx, L.y + L.h * 0.62, 22, '#6ee7b7'); }
+    else {
+      const e = s.ekran;
+      const odz = (x: number, y: number, r: number, str: 'gospodarze' | 'goscie') => rysujOdznake(k2, x, y, r, dm.barwy[str], dm.monogramy[str]);
+      const gol = 'gol' in e ? dane!.gole[e.gol] : null;
+      if (e.tryb === 'mecz') { odz(L.x + L.w * 0.25, L.y + L.h * 0.42, 22, 'gospodarze'); odz(L.x + L.w * 0.75, L.y + L.h * 0.42, 22, 'goscie'); tekst('VS', cx, L.y + L.h * 0.42, 22, '#ffffff', 900); tekst(`${dm.mecz.gospodarze} – ${dm.mecz.goscie}`, cx, L.y + L.h * 0.78, 13, '#a7f3d0', 700); tekst([dm.mecz.liga, dm.mecz.data].filter(Boolean).join(' · '), cx, L.y + L.h * 0.12, 11, '#6ee7b7', 600); }
+      else if (e.tryb === 'wynik') {
+        if (dane?.mecze && dane.mecze.length > 1) dane.mecze.forEach((m, i) => tekst(`${m.monogramy.gospodarze} ${m.mecz.wynik[0]}:${m.mecz.wynik[1]} ${m.monogramy.goscie}`, cx, L.y + L.h * ((i + 1) / (dane!.mecze!.length + 1)), 15, '#ffffff', 800));
+        else { odz(L.x + L.w * 0.2, L.y + L.h * 0.5, 20, 'gospodarze'); odz(L.x + L.w * 0.8, L.y + L.h * 0.5, 20, 'goscie'); tekst(`${dm.mecz.wynik[0]} : ${dm.mecz.wynik[1]}`, cx, L.y + L.h * 0.5, 34, '#ffffff', 900); tekst(en ? 'FULL TIME' : 'KONIEC', cx, L.y + L.h * 0.14, 12, '#6ee7b7'); }
+      } else {
+        const str = gol?.druzyna === 'goscie' ? 'goscie' : 'gospodarze';
+        if (e.tryb === 'gol') tekst(en ? 'GOAL!' : 'GOL!', cx, L.y + L.h * 0.24, 34 * puls, '#ffffff', 900);
+        else tekst(`${gol?.minuta ?? ''}'`, cx, L.y + L.h * 0.22, 30, '#ffffff', 900);
+        tekst((gol?.strzelec ?? '').toUpperCase(), cx, L.y + L.h * 0.48, 15, '#fde68a', 900);
+        odz(L.x + L.w * 0.18, L.y + L.h * 0.76, 15, str);
+        if ('wynikPo' in e) tekst(`${dm.monogramy.gospodarze} ${e.wynikPo[0]}:${e.wynikPo[1]} ${dm.monogramy.goscie}`, cx + 10, L.y + L.h * 0.76, 15, '#ffffff', 800);
+        else tekst(str === 'goscie' ? dm.mecz.goscie : dm.mecz.gospodarze, cx + 10, L.y + L.h * 0.76, 12, '#a7f3d0', 700);
+      }
+    }
+    // prawy: obraz bieżącego ekranu (karta strzelca / scena gola) albo intro
+    const plik = s.ekran && 'obraz' in s.ekran ? s.ekran.obraz : null;
+    const im = obrazOdcinka(plik);
+    if (im) {
+      k2.save(); k2.beginPath(); k2.rect(P.x + 3, P.y + 3, P.w - 6, P.h - 6); k2.clip();
+      const sk = Math.max((P.w - 6) / im.naturalWidth, (P.h - 6) / im.naturalHeight);
+      k2.globalAlpha = 0.92; k2.drawImage(im, P.x + 3 + (P.w - 6 - im.naturalWidth * sk) / 2, P.y + 3 + (P.h - 6 - im.naturalHeight * sk) / 2, im.naturalWidth * sk, im.naturalHeight * sk);
+      k2.restore();
+    } else { tekst('⚽', P.x + P.w / 2, P.y + P.h * 0.45, 40); tekst(dm ? `${dm.monogramy.gospodarze} · ${dm.monogramy.goscie}` : 'GOL DNIA', P.x + P.w / 2, P.y + P.h * 0.75, 14, '#6ee7b7'); }
+    k2.restore();
+  }
 
   function belki(s: KadrStanu): void {
     k2.save();
@@ -120,12 +197,13 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
     k2.font = '900 26px system-ui, sans-serif'; k2.fillStyle = '#fff'; k2.textBaseline = 'middle'; k2.textAlign = 'left';
     k2.fillText('🦓 ZEBRRA FOOTBALL', 50, 51);
     // wynik na żywo (prawy górny) — odznaki-monogramy, nie herby
-    if (dane && s.wynik) {
+    const dm = dane ? widokMeczu(dane, s.mecz ?? 0) : null;
+    if (dm && s.wynik) {
       k2.fillStyle = '#000000aa'; k2.beginPath(); k2.roundRect(SZER - 330, 24, 302, 60, 12); k2.fill();
-      rysujOdznake(k2, SZER - 296, 54, 20, dane.barwy.gospodarze, dane.monogramy.gospodarze);
-      rysujOdznake(k2, SZER - 62, 54, 20, dane.barwy.goscie, dane.monogramy.goscie);
+      rysujOdznake(k2, SZER - 296, 54, 20, dm.barwy.gospodarze, dm.monogramy.gospodarze);
+      rysujOdznake(k2, SZER - 62, 54, 20, dm.barwy.goscie, dm.monogramy.goscie);
       k2.font = '900 30px system-ui, sans-serif'; k2.textAlign = 'center'; k2.fillStyle = '#fff';
-      k2.fillText(`${dane.monogramy.gospodarze} ${s.wynik[0]} : ${s.wynik[1]} ${dane.monogramy.goscie}`, SZER - 179, 55);
+      k2.fillText(`${dm.monogramy.gospodarze} ${s.wynik[0]} : ${s.wynik[1]} ${dm.monogramy.goscie}`, SZER - 179, 55);
     }
     // napis: imię mówcy w jego barwie + kwestia
     if (s.napis) {
@@ -144,17 +222,27 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
 
   return {
     kadr, ekrany,
-    dane(d) { dane = d; ekrany.dane(d); },
+    dane(d) { dane = d; ekrany.dane(d); obrazy.clear(); },
     ustawProwadzacych(p, m) {
       for (const x of prowadzacy) { scena.remove(x.grupa); x.zwolnij(); }
       prowadzacy = p; miejsca = m;
-      p.forEach((x, i) => {
-        x.grupa.position.set(m[i] ?? 0, 0.12, 0.25);
-        x.grupa.rotation.y = -(m[i] ?? 0) * 0.16;   // lekko do środka
+      p.forEach((x) => {
         x.grupa.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
         scena.add(x.grupa);
       });
+      rozstaw();
     },
+    ustawStudio(r) {
+      rodzaj = r;
+      if (r === 'futurystyczne' && !tlo.src) { tlo.src = OBRAZ_STUDIA; tlo.onload = () => rozstaw(); }
+      const fut = r === 'futurystyczne';
+      wnetrze.visible = !fut;
+      scena.background = fut ? null : new THREE.Color('#030712');
+      scena.fog = fut ? null : new THREE.Fog('#030712', 12, 26);
+      renderer.setClearColor(0x000000, fut ? 0 : 1);
+      rozstaw();
+    },
+    studio: () => rodzaj,
     klatka(dt, s, usta) {
       t += dt;
       ekrany.pokaz(s.ekran);
@@ -176,6 +264,22 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
       reflektory.forEach((r, j) => { r.intensity = 18 + 10 * s.energia + (gol ? 14 * Math.max(0, Math.sin(t * 12 + j)) : 0); });
       stozkiMat.forEach((m) => { m.opacity = 0.05 + 0.05 * s.energia + (gol ? 0.05 : 0); });
       if (s.akcent) (obwodka.material as THREE.MeshBasicMaterial).color.set(s.akcent);
+      if (rodzaj === 'futurystyczne') {
+        // 🌌 tło z obrazu → hologramy → prowadzący → stół z tego samego obrazu NAD nimi → belki
+        k2.fillStyle = '#020617'; k2.fillRect(0, 0, SZER, WYS);
+        const o = okladka(tlo.naturalWidth || 3168, tlo.naturalHeight || 1344, SZER, WYS);
+        if (tloGotowe()) k2.drawImage(tlo, o.x, o.y, o.w, o.h);
+        rysujHolo(s, o);
+        renderer.render(scena, kameraStol);
+        k2.drawImage(gl, 0, 0, SZER, WYS);
+        if (tloGotowe()) {
+          const yS = o.y + LINIA_STOLU * o.h;
+          const zrodloY = LINIA_STOLU * tlo.naturalHeight;
+          k2.drawImage(tlo, 0, zrodloY, tlo.naturalWidth, tlo.naturalHeight - zrodloY, o.x, yS, o.w, o.h - (yS - o.y));
+        }
+        belki(s);
+        return;
+      }
       renderer.render(scena, kamera);
       k2.drawImage(gl, 0, 0, SZER, WYS);   // w tym samym zadaniu co render — bufor WebGL jeszcze jest
       belki(s);

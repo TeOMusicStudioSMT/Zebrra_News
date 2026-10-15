@@ -4,33 +4,38 @@
  * powstaje oś odcinka: kiedy kto mówi, co pokazują ekrany za sceną i gdzie stoją prowadzący.
  */
 
-export type TypKwestii = 'intro' | 'przed' | 'okrzyk' | 'po' | 'outro';
-export interface Kwestia { nr: number; typ: TypKwestii; gol: number | null; kto: string; tekst: string; naglowek: string; obraz: string | null }
-export interface Gol { minuta: string; strzelec: string; druzyna: 'gospodarze' | 'goscie' | null; asysta: string | null; opis: string | null; karny?: boolean; samobojczy?: boolean }
+/** `mecz` = zapowiedź meczu w kompilacji (kilka meczów w jednym odcinku). */
+export type TypKwestii = 'intro' | 'mecz' | 'przed' | 'okrzyk' | 'po' | 'outro';
+/** `mecz` = indeks meczu w kompilacji (brak = jedyny mecz). */
+export interface Kwestia { nr: number; typ: TypKwestii; gol: number | null; kto: string; tekst: string; naglowek: string; obraz: string | null; mecz?: number }
+export interface Gol { minuta: string; strzelec: string; druzyna: 'gospodarze' | 'goscie' | null; asysta: string | null; opis: string | null; karny?: boolean; samobojczy?: boolean; mecz?: number }
 export interface Mecz { id: string; liga: string | null; data: string | null; gospodarze: string; goscie: string; wynik: [number, number] }
 export interface Barwy { gospodarze: [string, string]; goscie: [string, string] }
 
 /** Co pokazują ekrany przy kwestii. Herbów klubów NIE ma — zawsze nasza odznaka-monogram w barwach drużyny. */
+// `mecz` = który mecz kompilacji (0 = jedyny/pierwszy) — odznaki, barwy i wynik z TEGO meczu
 export type Ekran =
-  | { tryb: 'mecz' }                                                                    // obie odznaki + „vs”, liga, data
-  | { tryb: 'strzelec'; gol: number; obraz: string | null }                             // karta strzelca, minuta
-  | { tryb: 'gol'; gol: number; obraz: string | null; wynikPo: [number, number] }       // GOL! + scena, wynik po bramce
-  | { tryb: 'bramka'; gol: number; obraz: string | null; wynikPo: [number, number] }    // scena + strzelec, asysta
-  | { tryb: 'wynik' };                                                                  // tablica wyniku końcowego
+  | { tryb: 'mecz'; mecz: number }                                                                    // obie odznaki + „vs”, liga, data
+  | { tryb: 'strzelec'; mecz: number; gol: number; obraz: string | null }                             // karta strzelca, minuta
+  | { tryb: 'gol'; mecz: number; gol: number; obraz: string | null; wynikPo: [number, number] }       // GOL! + scena, wynik po bramce
+  | { tryb: 'bramka'; mecz: number; gol: number; obraz: string | null; wynikPo: [number, number] }    // scena + strzelec, asysta
+  | { tryb: 'wynik'; mecz: number };                                                                  // tablica wyniku końcowego (kompilacja: wszystkie)
 
-/** Wynik po bramce nr `gol` (gole liczone po kolei z listy faktów). */
+/** Wynik po bramce nr `gol` w JEJ meczu (gole po kolei z listy faktów; w kompilacji liczą się tylko gole tego meczu). */
 export function wynikPo(gole: Gol[], gol: number): [number, number] {
   const w: [number, number] = [0, 0];
-  for (const g of gole.slice(0, gol + 1)) { if (g.druzyna === 'gospodarze') w[0]++; else if (g.druzyna === 'goscie') w[1]++; }
+  const m = gole[gol]?.mecz ?? 0;
+  for (const g of gole.slice(0, gol + 1)) { if ((g.mecz ?? 0) !== m) continue; if (g.druzyna === 'gospodarze') w[0]++; else if (g.druzyna === 'goscie') w[1]++; }
   return w;
 }
 
 export function ekranKwestii(k: Kwestia, gole: Gol[]): Ekran {
-  if (k.typ === 'intro') return { tryb: 'mecz' };
-  if (k.typ === 'outro' || k.gol === null) return { tryb: 'wynik' };
-  if (k.typ === 'przed') return { tryb: 'strzelec', gol: k.gol, obraz: k.obraz };
-  if (k.typ === 'okrzyk') return { tryb: 'gol', gol: k.gol, obraz: k.obraz, wynikPo: wynikPo(gole, k.gol) };
-  return { tryb: 'bramka', gol: k.gol, obraz: k.obraz, wynikPo: wynikPo(gole, k.gol) };
+  const mecz = k.mecz ?? (k.gol !== null ? gole[k.gol]?.mecz ?? 0 : 0);
+  if (k.typ === 'intro' || k.typ === 'mecz') return { tryb: 'mecz', mecz };
+  if (k.typ === 'outro' || k.gol === null) return { tryb: 'wynik', mecz };
+  if (k.typ === 'przed') return { tryb: 'strzelec', mecz, gol: k.gol, obraz: k.obraz };
+  if (k.typ === 'okrzyk') return { tryb: 'gol', mecz, gol: k.gol, obraz: k.obraz, wynikPo: wynikPo(gole, k.gol) };
+  return { tryb: 'bramka', mecz, gol: k.gol, obraz: k.obraz, wynikPo: wynikPo(gole, k.gol) };
 }
 
 /** Skład na scenie w kolejności pierwszego wejścia (prowadzący pierwszy) — 1 do 4 osób (prowadzący + do trzech współprowadzących). */

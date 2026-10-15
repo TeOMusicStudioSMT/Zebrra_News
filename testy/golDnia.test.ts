@@ -14,3 +14,8 @@ test('współprowadzący: dodawanie na koniec, zdejmowanie, nie prowadzący, naj
   assert.deepEqual(wspolOdcinka({ wspolprowadzacy: ['lew', 'byk'] }), ['lew', 'byk']);
   assert.deepEqual(wspolOdcinka({}), []);
 });
+
+import { odmiana } from '../src/golDnia.ts';
+test('odmiana liczebników: 1 mecz, 2 mecze, 5 meczów, 12 meczów, 22 mecze', () => {
+  assert.deepEqual([1, 2, 4, 5, 12, 22, 25].map((n) => odmiana(n, 'mecz', 'mecze', 'meczów')), ['mecz', 'mecze', 'mecze', 'meczów', 'meczów', 'mecze', 'meczów']);
+});
