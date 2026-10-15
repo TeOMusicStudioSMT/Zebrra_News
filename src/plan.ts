@@ -33,16 +33,19 @@ export function ekranKwestii(k: Kwestia, gole: Gol[]): Ekran {
   return { tryb: 'bramka', gol: k.gol, obraz: k.obraz, wynikPo: wynikPo(gole, k.gol) };
 }
 
-/** Prowadzący odcinka w kolejności pierwszego wejścia (gospodarz pierwszy) — 1 albo 2 osoby na scenie. */
+/** Skład na scenie w kolejności pierwszego wejścia (prowadzący pierwszy) — 1 do 4 osób (prowadzący + do trzech współprowadzących). */
 export function prowadzacyOdcinka(kwestie: Kwestia[]): string[] {
   const out: string[] = [];
   for (const k of kwestie) if (!out.includes(k.kto)) out.push(k.kto);
-  return out.slice(0, 2);
+  return out.slice(0, 4);
 }
 
-/** Miejsca na scenie (x): jeden prowadzący na środku, dwóch po bokach. */
+/** Miejsca na scenie (x): jeden na środku, dwóch po bokach, trzech i czterech równo za stołem (prowadzący pierwszy od lewej). */
 export function miejsca(ilu: number): number[] {
-  return ilu <= 1 ? [0] : [-1.55, 1.55];
+  if (ilu <= 1) return [0];
+  if (ilu === 2) return [-1.55, 1.55];
+  if (ilu === 3) return [-2.1, 0, 2.1];
+  return [-2.55, -0.85, 0.85, 2.55];
 }
 
 /** Długość kwestii bez głosu (napis na ekranie): ~14 znaków/s, 2,5–9 s. */

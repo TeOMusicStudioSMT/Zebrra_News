@@ -19,12 +19,15 @@ test('ekrany z faktów: mecz → strzelec → GOL z wynikiem po bramce → bramk
   assert.ok(g.tryb === 'gol' && g.wynikPo[0] === 1 && g.wynikPo[1] === 1);
 });
 
-test('prowadzący: solo na środku, duet po bokach, gospodarz pierwszy', () => {
+test('prowadzący: solo na środku, duet po bokach, troje i czworo równo, prowadzący pierwszy', () => {
   assert.deepEqual(prowadzacyOdcinka(DUET), ['zebra', 'lew']);
   assert.deepEqual(prowadzacyOdcinka(DUET.map((k) => ({ ...k, kto: 'byk' }))), ['byk']);
   assert.deepEqual(miejsca(1), [0]);
   const [l, p] = miejsca(2);
   assert.ok(l < 0 && p > 0 && l === -p);
+  for (const n of [3, 4]) { const m = miejsca(n); assert.equal(m.length, n); assert.ok(m.every((x, i) => i === 0 || x - m[i - 1] >= 1.6), 'nikt na nikim'); assert.ok(Math.abs(m[0] + m[n - 1]) < 1e-9, 'symetrycznie'); }
+  const czworo = [K(1, 'intro', null, 'zebra'), K(2, 'okrzyk', 0, 'lew'), K(3, 'okrzyk', 1, 'byk'), K(4, 'okrzyk', 2, 'krolik'), K(5, 'okrzyk', 3, 'sowa')];
+  assert.deepEqual(prowadzacyOdcinka(czworo), ['zebra', 'lew', 'byk', 'krolik'], 'najwyżej czworo na scenie');
 });
 
 test('harmonogram: głos wyznacza długość, bez głosu czas z tekstu, dłuższa pauza po okrzyku', () => {

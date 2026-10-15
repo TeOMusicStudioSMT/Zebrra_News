@@ -75,11 +75,11 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
   // stół prezenterski z pasem LED
   const ledTekst = napisLed('🦓 ZEBRRA FOOTBALL · GOL DNIA');
   const stol = new THREE.Group();
-  const blat = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.08, 0.9), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.25, metalness: 0.2 }));
+  const blat = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.08, 0.9), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.25, metalness: 0.2 }));
   blat.position.y = 0.74; blat.castShadow = true; stol.add(blat);
-  const front = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.62, 0.06), new THREE.MeshBasicMaterial({ map: ledTekst, toneMapped: false }));
+  const front = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.62, 0.06), new THREE.MeshBasicMaterial({ map: ledTekst, toneMapped: false }));
   front.position.set(0, 0.4, 0.42); stol.add(front);
-  const korpus = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.68, 0.8), new THREE.MeshStandardMaterial({ color: '#0b1220', roughness: 0.4, metalness: 0.5 }));
+  const korpus = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.68, 0.8), new THREE.MeshStandardMaterial({ color: '#0b1220', roughness: 0.4, metalness: 0.5 }));
   korpus.position.y = 0.36; stol.add(korpus);
   stol.position.set(0, 0.12, 1.45); scena.add(stol);
   // światło: ogólne, kontra, reflektory na kratownicy (z widocznymi stożkami)
@@ -165,7 +165,7 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
       const i = prowadzacy.findIndex((p) => p.kto === s.mowca);
       const x = i >= 0 && prowadzacy.length > 1 ? miejsca[i] : 0;
       const plan = !s.ekran || s.ekran.tryb === 'mecz' || s.ekran.tryb === 'wynik' ? 'ogolny' : s.ekran.tryb === 'gol' ? 'gol' : 'blizej';
-      if (plan === 'ogolny') { cel.set(0, 1.75, 0); poz.set(Math.sin(t * 0.1) * 0.6, 2.05, 8.4); }
+      if (plan === 'ogolny') { const dal = prowadzacy.length > 2 ? 1.6 : 0; cel.set(0, 1.75, 0); poz.set(Math.sin(t * 0.1) * 0.6, 2.05 + dal * 0.15, 8.4 + dal); }
       else if (plan === 'gol') { cel.set(0, 2.2, -1); poz.set(Math.sin(t * 0.4) * 0.3, 1.9, 5.4); }
       else { cel.set(x * 0.8, 1.55, 0.2); poz.set(x * 0.55 + Math.sin(t * 0.15) * 0.2, 1.75, 5.2); }
       const k = 1 - Math.exp(-dt * 1.6);
