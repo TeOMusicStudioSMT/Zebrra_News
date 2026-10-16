@@ -7,19 +7,27 @@
  * z monogramem (most: `monogram()`), bez kształtów i symboli prawdziwych herbów.
  */
 import * as THREE from 'three';
-import { kontrast, zawin, type Barwy, type Ekran, type Gol, type Mecz } from './plan';
+import { kontrast, zawin, nazwaOkresu, linkNaEkranie, type Barwy, type Ekran, type Gol, type Mecz, type Wystep } from './plan';
 
 const W = 2048, H = 512, PANELI = 8;
 
 export interface MeczEkranow { mecz: Mecz; barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
 /** `mecze` = kompilacja (kilka meczów w odcinku); pola mecz/barwy/monogramy = mecz pokazywany teraz. */
-export interface DaneEkranow { id: string; mecz: Mecz; gole: Gol[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; jezyk: string; mecze?: MeczEkranow[] }
+export interface DaneEkranow { id: string; mecz: Mecz; gole: Gol[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; jezyk: string; mecze?: MeczEkranow[]; taniec?: Wystep[] }
+/** 🩰 Logo Zebrra Sports (public/) — plansze programu i belka. */
+export const LOGO = new Image();
+LOGO.decoding = 'async'; LOGO.src = './zebrra-sports-logo.png';
+export const logoGotowe = (): boolean => LOGO.complete && LOGO.naturalWidth > 0;
 /** Dane z meczem nr `k` kompilacji na wierzchu (pojedynczy mecz = bez zmian). */
 export function widokMeczu(d: DaneEkranow, k: number): DaneEkranow {
   const m = d.mecze?.[k];
   return m ? { ...d, mecz: m.mecz, barwy: m.barwy, monogramy: m.monogramy } : d;
 }
-export interface Ekrany { pokaz(e: Ekran | null): void; dane(d: DaneEkranow): void; rysuj(dt: number, energia: number, akcent: string | null): void; zniszcz(): void }
+export interface Ekrany {
+  pokaz(e: Ekran | null): void; dane(d: DaneEkranow): void; rysuj(dt: number, energia: number, akcent: string | null): void; zniszcz(): void;
+  /** 🩰 Klip występu nr `i` (wideo z mostu; gra wyciszony, gdy ekran go pokazuje) — także dla hologramu studia futurystycznego. */
+  klip(i: number): HTMLVideoElement | null;
+}
 
 /** Odznaka-monogram (nasz wzór, nie herb): tarcza, barwa 1, pas barwy 2, monogram w kontrastowym kolorze. */
 export function rysujOdznake(g: CanvasRenderingContext2D, x: number, y: number, r: number, barwy: [string, string], tekst: string): void {
@@ -80,6 +88,10 @@ export function utworzEkrany(scena: THREE.Object3D): Ekrany {
     return im.complete && im.naturalWidth ? im : null;
   };
   const en = () => d?.jezyk === 'en';
+  // 🩰 klipy występów: <video> wyciszone (dźwięk studia = głosy i podkład), grają tylko na ekranie, który je pokazuje
+  let klipy: HTMLVideoElement[] = [];
+  const zwolnijKlipy = () => { for (const v of klipy) { v.pause(); v.removeAttribute('src'); v.load(); } klipy = []; };
+  const grajKlip = (i: number | null) => klipy.forEach((v, j) => { if (j === i) { if (v.paused) void v.play().catch(() => {}); } else if (!v.paused) v.pause(); });
   const druzyna = (s: 'gospodarze' | 'goscie' | null) => (s === 'goscie' ? 'goscie' : 'gospodarze');
 
   function obrazW(im: HTMLImageElement | null, x: number, y: number, w: number, h: number, ramka: string): void {
@@ -109,6 +121,74 @@ export function utworzEkrany(scena: THREE.Object3D): Ekrany {
     tekst(`${w[0]} : ${w[1]}`, x, y + 4 * skala, 110 * skala, '#ffffff', 900);
   }
 
+  /** Klip w ramce (contain, czarne pasy) — klatka filmu, a gdy jeszcze się nie wczytał: napis. */
+  function klipW(v: HTMLVideoElement | null, x: number, y: number, w: number, h: number, ramka: string): void {
+    g.save();
+    const p = new Path2D(); p.roundRect(x, y, w, h, 18);
+    g.fillStyle = '#000'; g.fill(p); g.clip(p);
+    if (v && v.readyState >= 2 && v.videoWidth) {
+      const sk = Math.min(w / v.videoWidth, h / v.videoHeight);
+      g.drawImage(v, x + (w - v.videoWidth * sk) / 2, y + (h - v.videoHeight * sk) / 2, v.videoWidth * sk, v.videoHeight * sk);
+    } else tekst(en() ? 'loading the performance…' : 'wczytuję występ…', x + w / 2, y + h / 2, 30, '#64748b', 600);
+    g.restore();
+    g.lineWidth = 6; g.strokeStyle = ramka; g.stroke(p);
+  }
+  /** Pasek procentu (takt / energia / różnorodność). */
+  function pasek(etyk: string, proc: number, x: number, y: number, w: number, kolor: string): void {
+    tekst(etyk, x, y, 30, '#e2e8f0', 700, 'left');
+    g.fillStyle = '#1e293b'; g.fillRect(x + 250, y - 12, w - 330, 24);
+    g.fillStyle = kolor; g.fillRect(x + 250, y - 12, ((w - 330) * Math.max(0, Math.min(100, proc))) / 100, 24);
+    tekst(`${proc}%`, x + w, y, 30, '#ffffff', 800, 'right');
+  }
+  /** 🩰 Ekrany odcinka tanecznego: plansza programu, występ (klip + fakty), tablica ocen. Nic spoza faktów z mostu. */
+  function rysujTaniec(e: Ekran, puls: number): void {
+    const T = baza?.taniec ?? [];
+    const E = en();
+    if (e.tryb === 'taniecIntro') {
+      if (logoGotowe()) g.drawImage(LOGO, W / 2 - 600, 70, 360, 360);
+      tekst('ZEBRRA SPORTS', W / 2 + 160, 170, 110, '#ffffff', 900);
+      tekst(E ? '🩰 DANCE' : '🩰 TANIEC', W / 2 + 160, 280, 70, '#f0abfc', 900);
+      tekst(T.map((w) => w.tancerz).join('  ·  '), W / 2 + 160, 380, 40, '#e2e8f0', 700);
+      return;
+    }
+    if (e.tryb === 'taniecKoniec') {
+      tekst(E ? "TONIGHT'S SCORES" : 'OCENY WIECZORU', W / 2, 60, 46, '#f0abfc', 800);
+      const wiersz = Math.min(120, (H - 120) / Math.max(1, T.length));
+      T.forEach((w, i) => {
+        const y = 120 + wiersz * (i + 0.5);
+        tekst(w.tancerz, W / 2 - 80, y, wiersz * 0.42, '#ffffff', 800, 'right');
+        tekst(`${w.ocena.wynik}`, W / 2 + 40, y, wiersz * 0.6, '#fde047', 900);
+        tekst(w.ranga, W / 2 + 170, y, wiersz * 0.5, '#f0abfc', 900);
+        tekst(w.utwor.tytul, W / 2 + 260, y, wiersz * 0.3, '#94a3b8', 600, 'left');
+      });
+      return;
+    }
+    if (e.tryb !== 'taniec') return;
+    const w = T[e.wystep];
+    if (!w) return;
+    klipW(klipy[e.wystep] ?? null, W / 2 - 660, 40, 760, H - 130, '#e879f9');
+    tekst(linkNaEkranie(w.link), W / 2 - 280, H - 45, 30, w.link ? '#fde047' : '#94a3b8', 700);
+    const x = W / 2 + 150, sz = 560;
+    tekst(w.tancerz.toUpperCase(), x, 80, 60, '#ffffff', 900, 'left');
+    tekst(`♪ ${w.utwor.tytul} · ${w.utwor.bpm} BPM`, x, 140, 32, '#c4b5fd', 700, 'left');
+    if (e.pole === 'ocena') {
+      tekst(`${w.ocena.wynik}`, x + 90, 250, 130 + 6 * puls, '#fde047', 900);
+      tekst(E ? `/100 · rank ${w.ranga}` : `/100 · ranga ${w.ranga}`, x + 190, 255, 44, '#ffffff', 800, 'left');
+      pasek(E ? 'timing' : 'takt', w.ocena.takt, x, 340, sz, '#38bdf8');
+      pasek(E ? 'energy' : 'energia', w.ocena.energia, x, 385, sz, '#f97316');
+      pasek(E ? 'variety' : 'różnorodność', w.ocena.roznorodnosc, x, 430, sz, '#a3e635');
+      if (w.turnieje.length) tekst(`🏆 ${w.turnieje.map((o) => nazwaOkresu(o, E)).join(' · ')}`, x, 478, 28, '#fde68a', 700, 'left');
+    } else if (e.pole === 'ruchy') {
+      tekst(E ? `${w.ruchow} moves · ${w.frazy} phrases × ${w.fraza ?? '?'} beats` : `${w.ruchow} ruchów · ${w.frazy} fraz × ${w.fraza ?? '?'} uderzeń`, x, 210, 34, '#e2e8f0', 700, 'left');
+      w.ruchy.forEach((r, i) => tekst(`${i + 1}. ${r}`, x, 280 + i * 56, 40, '#ffffff', 800, 'left'));
+      if (w.najmocniejszy) tekst(`⚡ ${w.najmocniejszy}`, x, 460, 34, '#f97316', 800, 'left');
+    } else {
+      tekst(E ? 'NOW ON THE FLOOR' : 'TERAZ NA PARKIECIE', x, 240, 40, '#f0abfc', 900, 'left');
+      tekst(`${w.ocena.wynik}/100 · ${w.ranga}`, x, 320, 56, '#fde047', 900, 'left');
+      if (w.gameShow?.tytul) zawin(w.gameShow.tytul, 30, 2).forEach((l, i) => tekst(i ? l : `🎪 ${l}`, x, 400 + i * 40, 30, '#c4b5fd', 700, 'left'));
+    }
+  }
+
   function rysuj(dt: number, energia: number, akcent: string | null): void {
     czas += dt; odZmiany += dt;
     d = baza && co ? widokMeczu(baza, co.mecz ?? 0) : baza;
@@ -122,9 +202,13 @@ export function utworzEkrany(scena: THREE.Object3D): Ekrany {
     const gr = g.createRadialGradient(W / 2, H * 0.55, 20, W / 2, H * 0.55, W * 0.6);
     gr.addColorStop(0, `${blask}${Math.round(40 + 60 * energia * puls).toString(16).padStart(2, '0')}`); gr.addColorStop(1, '#00000000');
     g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    const taniec = !!co && (co.tryb === 'taniec' || co.tryb === 'taniecIntro' || co.tryb === 'taniecKoniec');
+    grajKlip(co?.tryb === 'taniec' ? co.wystep : null);
     if (!d || !co) {
-      tekst('ZEBRRA FOOTBALL', W / 2, H / 2 - 20, 120, '#ffffff', 900);
-      tekst(en() ? 'goals drawn from the facts · by Katedra OtakOS' : 'gole rysowane z faktów · Katedra OtakOS', W / 2, H / 2 + 80, 34, '#86efac', 600);
+      tekst('ZEBRRA SPORTS', W / 2, H / 2 - 20, 120, '#ffffff', 900);
+      tekst(baza?.taniec ? (en() ? 'dance · scored by the Katedra bridge' : 'taniec · ocena mostu Katedry') : en() ? 'goals drawn from the facts · by Katedra OtakOS' : 'gole rysowane z faktów · Katedra OtakOS', W / 2, H / 2 + 80, 34, '#86efac', 600);
+    } else if (taniec) {
+      rysujTaniec(co, puls);
     } else if (co.tryb === 'mecz') {
       const m = d.mecz;
       tekst([m.liga, m.data].filter(Boolean).join(' · ').toUpperCase(), W / 2, 60, 34, '#86efac', 700);
@@ -184,8 +268,14 @@ export function utworzEkrany(scena: THREE.Object3D): Ekrany {
 
   return {
     pokaz(e) { if (JSON.stringify(e) !== JSON.stringify(co)) { co = e; odZmiany = 0; } },
-    dane(x) { baza = x; d = x; obrazy.clear(); },
+    dane(x) {
+      baza = x; d = x; obrazy.clear();
+      zwolnijKlipy();
+      klipy = (x.taniec ?? []).map((w) => { const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; v.src = w.klipUrl; return v; });
+    },
     rysuj,
-    zniszcz() { ekran.geometry.dispose(); (ekran.material as THREE.Material).dispose(); tekstura.dispose(); for (const s of rama) s.geometry.dispose(); ramaMat.dispose(); },
+    klip: (i) => klipy[i] ?? null,
+    zniszcz() {
+      zwolnijKlipy(); ekran.geometry.dispose(); (ekran.material as THREE.Material).dispose(); tekstura.dispose(); for (const s of rama) s.geometry.dispose(); ramaMat.dispose(); },
   };
 }

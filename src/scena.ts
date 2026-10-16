@@ -7,8 +7,8 @@
  * klatce dochodzą belki: logo programu, wynik na żywo i napis z imieniem mówcy — nagranie = dokładnie ten kadr.
  */
 import * as THREE from 'three';
-import { utworzEkrany, rysujOdznake, widokMeczu, type DaneEkranow, type Ekrany } from './ekrany';
-import { zawin, type Ekran } from './plan';
+import { utworzEkrany, rysujOdznake, widokMeczu, LOGO, logoGotowe, type DaneEkranow, type Ekrany } from './ekrany';
+import { zawin, nazwaOkresu, type Ekran } from './plan';
 import type { Prowadzacy, Chwila } from './prowadzacy';
 import type { StanUst } from './usta';
 import { OBRAZ_STUDIA, LINIA_STOLU, PANELE, okladka, naKadr, kameraStolu, miejscaFuturystyczne, type RodzajStudia } from './futurystyczne';
@@ -44,6 +44,8 @@ export interface KadrStanu {
   energia: number; akcent: string | null; wynik: [number, number] | null;
   /** Mecz kompilacji, którego wynik pokazuje belka (0 = jedyny). */
   mecz?: number;
+  /** 🩰 Belka odcinka tanecznego zamiast wyniku meczu: „Wizz · 74/100 · B”. */
+  belkaTanca?: string | null;
 }
 export interface Scena {
   kadr: HTMLCanvasElement;
@@ -86,7 +88,7 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
   const obwodka = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.025, 8, 96), new THREE.MeshBasicMaterial({ color: '#22c55e', toneMapped: false }));
   obwodka.rotation.x = Math.PI / 2; obwodka.position.y = 0.125; wnetrze.add(obwodka);
   // stół prezenterski z pasem LED
-  const ledTekst = napisLed('🦓 ZEBRRA FOOTBALL · GOL DNIA');
+  const ledTekst = napisLed('🦓 ZEBRRA SPORTS');
   const stol = new THREE.Group();
   const blat = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.08, 0.9), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.25, metalness: 0.2 }));
   blat.position.y = 0.74; blat.castShadow = true; stol.add(blat);
@@ -158,7 +160,19 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
     k2.textAlign = 'center'; k2.textBaseline = 'middle';
     const tekst = (t2: string, x: number, y: number, px: number, kolor = '#e0fdf4', waga = 800) => { k2.font = `${waga} ${px}px system-ui, sans-serif`; k2.fillStyle = kolor; k2.fillText(t2, x, y, L.w - 14); };
     const cx = L.x + L.w / 2;
-    if (!dm || !s.ekran) { tekst('ZEBRRA', cx, L.y + L.h * 0.42, 30, '#ffffff', 900); tekst('FOOTBALL', cx, L.y + L.h * 0.62, 22, '#6ee7b7'); }
+    const T = dane?.taniec;
+    if (!dm || !s.ekran) { tekst('ZEBRRA', cx, L.y + L.h * 0.42, 30, '#ffffff', 900); tekst('SPORTS', cx, L.y + L.h * 0.62, 22, '#6ee7b7'); }
+    else if (T && s.ekran.tryb === 'taniec') {
+      // 🩰 lewy: fakty występu (ocena mostu, ranga, turnieje); prawy: klip występu
+      const w = T[s.ekran.wystep];
+      if (w) {
+        tekst(w.tancerz.toUpperCase(), cx, L.y + L.h * 0.14, 15, '#fde68a', 900);
+        tekst(`${w.ocena.wynik}`, cx, L.y + L.h * 0.4, 40 * puls, '#ffffff', 900);
+        tekst(`/100 · ${w.ranga}`, cx, L.y + L.h * 0.58, 15, '#f0abfc', 800);
+        tekst(s.ekran.pole === 'ruchy' ? (w.najmocniejszy ?? '') : `⏱ ${w.ocena.takt}% · ⚡ ${w.ocena.energia}% · 🎨 ${w.ocena.roznorodnosc}%`, cx, L.y + L.h * 0.74, 11, '#a7f3d0', 700);
+        tekst(w.turnieje.length ? `🏆 ${nazwaOkresu(w.turnieje[0], en)}` : `♪ ${w.utwor.tytul}`, cx, L.y + L.h * 0.88, 11, '#6ee7b7', 600);
+      }
+    } else if (T) { tekst('ZEBRRA SPORTS', cx, L.y + L.h * 0.36, 18, '#ffffff', 900); tekst(en ? '🩰 DANCE' : '🩰 TANIEC', cx, L.y + L.h * 0.56, 16, '#f0abfc', 800); T.forEach((w, i) => tekst(`${w.tancerz} ${w.ocena.wynik}`, cx, L.y + L.h * (0.72 + i * 0.09), 11, '#a7f3d0', 700)); }
     else {
       const e = s.ekran;
       const odz = (x: number, y: number, r: number, str: 'gospodarze' | 'goscie') => rysujOdznake(k2, x, y, r, dm.barwy[str], dm.monogramy[str]);
@@ -177,10 +191,20 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
         else tekst(str === 'goscie' ? dm.mecz.goscie : dm.mecz.gospodarze, cx + 10, L.y + L.h * 0.76, 12, '#a7f3d0', 700);
       }
     }
-    // prawy: obraz bieżącego ekranu (karta strzelca / scena gola) albo intro
+    // prawy: obraz bieżącego ekranu (karta strzelca / scena gola) albo intro; 🩰 taniec — klip występu
     const plik = s.ekran && 'obraz' in s.ekran ? s.ekran.obraz : null;
     const im = obrazOdcinka(plik);
-    if (im) {
+    const v = s.ekran?.tryb === 'taniec' ? ekrany.klip(s.ekran.wystep) : null;
+    if (v && v.readyState >= 2 && v.videoWidth) {
+      k2.save(); k2.beginPath(); k2.rect(P.x + 3, P.y + 3, P.w - 6, P.h - 6); k2.clip();
+      const sk = Math.min((P.w - 6) / v.videoWidth, (P.h - 6) / v.videoHeight);
+      k2.fillStyle = '#000'; k2.fillRect(P.x + 3, P.y + 3, P.w - 6, P.h - 6);
+      k2.drawImage(v, P.x + 3 + (P.w - 6 - v.videoWidth * sk) / 2, P.y + 3 + (P.h - 6 - v.videoHeight * sk) / 2, v.videoWidth * sk, v.videoHeight * sk);
+      k2.restore();
+    } else if (T && logoGotowe()) {
+      const r = Math.min(P.w, P.h) * 0.8;
+      k2.drawImage(LOGO, P.x + (P.w - r) / 2, P.y + (P.h - r) / 2, r, r);
+    } else if (im) {
       k2.save(); k2.beginPath(); k2.rect(P.x + 3, P.y + 3, P.w - 6, P.h - 6); k2.clip();
       const sk = Math.max((P.w - 6) / im.naturalWidth, (P.h - 6) / im.naturalHeight);
       k2.globalAlpha = 0.92; k2.drawImage(im, P.x + 3 + (P.w - 6 - im.naturalWidth * sk) / 2, P.y + 3 + (P.h - 6 - im.naturalHeight * sk) / 2, im.naturalWidth * sk, im.naturalHeight * sk);
@@ -195,7 +219,19 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
     k2.fillStyle = '#000000aa'; k2.beginPath(); k2.roundRect(28, 24, 330, 52, 12); k2.fill();
     k2.fillStyle = '#22c55e'; k2.fillRect(28, 24, 8, 52);
     k2.font = '900 26px system-ui, sans-serif'; k2.fillStyle = '#fff'; k2.textBaseline = 'middle'; k2.textAlign = 'left';
-    k2.fillText('🦓 ZEBRRA FOOTBALL', 50, 51);
+    if (logoGotowe()) {   // oficjalne logo Zebrra Sports na białym krążku (logo ma białe tło)
+      k2.fillStyle = '#ffffff'; k2.beginPath(); k2.arc(66, 50, 24, 0, Math.PI * 2); k2.fill();
+      k2.save(); k2.beginPath(); k2.arc(66, 50, 23, 0, Math.PI * 2); k2.clip(); k2.drawImage(LOGO, 43, 27, 46, 46); k2.restore();
+      k2.fillStyle = '#fff'; k2.fillText('ZEBRRA SPORTS', 100, 51);
+    } else k2.fillText('🦓 ZEBRRA SPORTS', 50, 51);
+    if (s.belkaTanca) {
+      k2.font = '800 24px system-ui, sans-serif';
+      const w = Math.min(560, k2.measureText(s.belkaTanca).width + 70);
+      k2.fillStyle = '#000000aa'; k2.beginPath(); k2.roundRect(SZER - w - 28, 24, w, 56, 12); k2.fill();
+      k2.fillStyle = '#e879f9'; k2.fillRect(SZER - w - 28, 24, 8, 56);
+      k2.fillStyle = '#fff'; k2.textAlign = 'center'; k2.fillText(`🩰 ${s.belkaTanca}`, SZER - 28 - w / 2 + 4, 53, w - 24);
+      k2.textAlign = 'left';
+    }
     // wynik na żywo (prawy górny) — odznaki-monogramy, nie herby
     const dm = dane ? widokMeczu(dane, s.mecz ?? 0) : null;
     if (dm && s.wynik) {
@@ -252,7 +288,10 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
       // kamera: ogólny (intro/wynik/brak mówcy), bliżej mówiącego, najazd na gola
       const i = prowadzacy.findIndex((p) => p.kto === s.mowca);
       const x = i >= 0 && prowadzacy.length > 1 ? miejsca[i] : 0;
-      const plan = !s.ekran || s.ekran.tryb === 'mecz' || s.ekran.tryb === 'wynik' ? 'ogolny' : s.ekran.tryb === 'gol' ? 'gol' : 'blizej';
+      // 🩰 zapowiedź występu = najazd na ekran z klipem (jak gol); plansze tańca — plan ogólny
+      const tr = s.ekran?.tryb;
+      const plan = !s.ekran || tr === 'mecz' || tr === 'wynik' || tr === 'taniecIntro' || tr === 'taniecKoniec' ? 'ogolny'
+        : tr === 'gol' || (tr === 'taniec' && s.ekran.pole === 'zapowiedz') ? 'gol' : 'blizej';
       if (plan === 'ogolny') { const dal = prowadzacy.length > 2 ? 1.6 : 0; cel.set(0, 1.75, 0); poz.set(Math.sin(t * 0.1) * 0.6, 2.05 + dal * 0.15, 8.4 + dal); }
       else if (plan === 'gol') { cel.set(0, 2.2, -1); poz.set(Math.sin(t * 0.4) * 0.3, 1.9, 5.4); }
       else { cel.set(x * 0.8, 1.55, 0.2); poz.set(x * 0.55 + Math.sin(t * 0.15) * 0.2, 1.75, 5.2); }
@@ -260,7 +299,7 @@ export function utworzScene(kadr: HTMLCanvasElement): Scena {
       celC.lerp(cel, k); pozC.lerp(poz, k);
       kamera.position.copy(pozC); kamera.lookAt(celC);
       // reflektory oddychają z energią podkładu, na golu migają
-      const gol = s.ekran?.tryb === 'gol';
+      const gol = s.ekran?.tryb === 'gol' || (s.ekran?.tryb === 'taniec' && s.ekran.pole === 'zapowiedz');
       reflektory.forEach((r, j) => { r.intensity = 18 + 10 * s.energia + (gol ? 14 * Math.max(0, Math.sin(t * 12 + j)) : 0); });
       stozkiMat.forEach((m) => { m.opacity = 0.05 + 0.05 * s.energia + (gol ? 0.05 : 0); });
       if (s.akcent) (obwodka.material as THREE.MeshBasicMaterial).color.set(s.akcent);

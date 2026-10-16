@@ -4,10 +4,10 @@
  * powstaje oś odcinka: kiedy kto mówi, co pokazują ekrany za sceną i gdzie stoją prowadzący.
  */
 
-/** `mecz` = zapowiedź meczu w kompilacji (kilka meczów w jednym odcinku). */
-export type TypKwestii = 'intro' | 'mecz' | 'przed' | 'okrzyk' | 'po' | 'outro';
-/** `mecz` = indeks meczu w kompilacji (brak = jedyny mecz). */
-export interface Kwestia { nr: number; typ: TypKwestii; gol: number | null; kto: string; tekst: string; naglowek: string; obraz: string | null; mecz?: number }
+/** `mecz` = zapowiedź meczu w kompilacji (kilka meczów w jednym odcinku); `wystep`/`ocena`/`ruchy` = 🩰 taniec (services/ZebrraTaniec.js). */
+export type TypKwestii = 'intro' | 'mecz' | 'przed' | 'okrzyk' | 'po' | 'outro' | 'wystep' | 'ocena' | 'ruchy';
+/** `mecz` = indeks meczu w kompilacji (brak = jedyny mecz); `wystep` = 🩰 indeks występu (pole jest = odcinek taneczny, null przy intro/outro). */
+export interface Kwestia { nr: number; typ: TypKwestii; gol: number | null; kto: string; tekst: string; naglowek: string; obraz: string | null; mecz?: number; wystep?: number | null }
 export interface Gol { minuta: string; strzelec: string; druzyna: 'gospodarze' | 'goscie' | null; asysta: string | null; opis: string | null; karny?: boolean; samobojczy?: boolean; mecz?: number }
 export interface Mecz { id: string; liga: string | null; data: string | null; gospodarze: string; goscie: string; wynik: [number, number] }
 export interface Barwy { gospodarze: [string, string]; goscie: [string, string] }
@@ -19,7 +19,12 @@ export type Ekran =
   | { tryb: 'strzelec'; mecz: number; gol: number; obraz: string | null }                             // karta strzelca, minuta
   | { tryb: 'gol'; mecz: number; gol: number; obraz: string | null; wynikPo: [number, number] }       // GOL! + scena, wynik po bramce
   | { tryb: 'bramka'; mecz: number; gol: number; obraz: string | null; wynikPo: [number, number] }    // scena + strzelec, asysta
-  | { tryb: 'wynik'; mecz: number };                                                                  // tablica wyniku końcowego (kompilacja: wszystkie)
+  | { tryb: 'wynik'; mecz: number }                                                                   // tablica wyniku końcowego (kompilacja: wszystkie)
+  | { tryb: 'taniec'; mecz: number; wystep: number; pole: 'zapowiedz' | 'ocena' | 'ruchy' }            // 🩰 klip występu + fakty (ocena, ruchy)
+  | { tryb: 'taniecIntro'; mecz: number } | { tryb: 'taniecKoniec'; mecz: number };                    // 🩰 plansza programu / tablica ocen
+
+/** 🩰 Odcinek taneczny: kwestie z mostu niosą pole `wystep` (null przy intro i outro). */
+export const czyTaniec = (kwestie: Kwestia[]): boolean => kwestie.some((k) => k.wystep !== undefined);
 
 /** Wynik po bramce nr `gol` w JEJ meczu (gole po kolei z listy faktów; w kompilacji liczą się tylko gole tego meczu). */
 export function wynikPo(gole: Gol[], gol: number): [number, number] {
@@ -30,6 +35,10 @@ export function wynikPo(gole: Gol[], gol: number): [number, number] {
 }
 
 export function ekranKwestii(k: Kwestia, gole: Gol[]): Ekran {
+  if (k.wystep !== undefined) {
+    if (k.wystep === null) return { tryb: k.typ === 'outro' ? 'taniecKoniec' : 'taniecIntro', mecz: 0 };
+    return { tryb: 'taniec', mecz: 0, wystep: k.wystep, pole: k.typ === 'ocena' ? 'ocena' : k.typ === 'ruchy' ? 'ruchy' : 'zapowiedz' };
+  }
   const mecz = k.mecz ?? (k.gol !== null ? gole[k.gol]?.mecz ?? 0 : 0);
   if (k.typ === 'intro' || k.typ === 'mecz') return { tryb: 'mecz', mecz };
   if (k.typ === 'outro' || k.gol === null) return { tryb: 'wynik', mecz };
@@ -112,4 +121,27 @@ export function zawin(tekst: string, max = 52, linii = 3): string[] {
   if (l) out.push(l);
   if (out.length > linii) { const reszta = out.slice(linii - 1).join(' '); out.length = linii - 1; out.push(reszta.length > max ? `${reszta.slice(0, max - 1)}…` : reszta); }
   return out;
+}
+
+/** 🩰 Występ z mostu (`/api/zebrra-taniec/:id/studio` → `wystepy`): fakty choreografii, klip i link. */
+export interface Wystep {
+  tancerz: string; utwor: { tytul: string; bpm: number; plik?: string | null };
+  ocena: { wynik: number; takt: number; energia: number; roznorodnosc: number }; ranga: string;
+  frazy: number; fraza: number | null; ruchow: number; ruchy: string[]; najmocniejszy: string | null; turnieje: string[];
+  gameShow: { tytul: string | null; url: string | null } | null; klipUrl: string; link: string | null;
+}
+/** Turnieje Tanecznego Starcia (te same okresy co services/Choreografie.js). */
+export const OKRESY_TANCA: Record<string, [string, string]> = {
+  dzien: ['Taniec Dnia', 'Dance of the Day'], tydzien: ['Taniec Tygodnia', 'Dance of the Week'], miesiac: ['Taniec Miesiąca', 'Dance of the Month'],
+  rok: ['Taniec Roku', 'Dance of the Year'], mistrzostwa: ['Mistrzostwa Świata', 'World Championship'],
+};
+export const nazwaOkresu = (o: string, en: boolean): string => OKRESY_TANCA[o]?.[en ? 1 : 0] ?? o;
+/** Krótki zapis linku na ekranie (bez https://, www). Brak linku = nazwa gry, z której jest klip. */
+export const linkNaEkranie = (link: string | null): string => (link ? `▶ ${link.replace(/^https?:\/\/(www\.)?/, '')}` : '🩰 Taneczne Starcie · Katedra OtakOS');
+/** Belka „na żywo” w odcinku tanecznym: występ omawiany teraz. */
+export const belkaTanca = (w: Wystep | undefined): string | null => (w ? `${w.tancerz} · ${w.ocena.wynik}/100 · ${w.ranga}` : null);
+/** 🩰 Zaznaczanie występów do odcinka: kolejność wyboru = kolejność w odcinku, najwyżej `max`. */
+export function przelaczWystep(lista: string[], id: string, max = 3): string[] {
+  if (lista.includes(id)) return lista.filter((x) => x !== id);
+  return lista.length >= max ? lista : [...lista, id];
 }
