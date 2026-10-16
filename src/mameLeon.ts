@@ -13,6 +13,7 @@ import { krokUst, START_UST, type StanUst } from './usta';
 import { kameleonProceduralny, type Kameleon } from './kameleon';
 import { harmonogramRozmowy, krokRozmowyW, nastrojW, planKamery, type KrokRozmowy, type KwestiaRozmowy, type Nastroj } from './mameLeonPlan';
 import { utworzScene } from './scenaMameLeon';
+import { STUDIA_ML, type StudioML } from './studioMameLeon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface Gosc { rodzaj: 'teogochi' | 'bryla'; id: string; imie: string; dziedzina: string | null; xp: number | null; opis: string | null; glos: string; bryla: string | null }
@@ -314,6 +315,15 @@ requestAnimationFrame(petla);
 window.setInterval(() => { if (performance.now() - ostatniRaf > 100) klatka(false); }, 33);
 declare global { interface Window { __mameLeon?: Record<string, unknown> } }
 
+// 🌃 studio: scenografia Suwerena (domyślnie) albo 3D — wybór zapamiętany
+{
+  const sel = $<HTMLSelectElement>('studioRodzaj');
+  for (const [k, v] of Object.entries(STUDIA_ML)) sel.append(new Option(v, k));
+  const z = pamiec.czytaj('mameleon_studio');
+  const r: StudioML = z in STUDIA_ML ? (z as StudioML) : 'obraz';
+  sel.value = r; scena.ustawStudio(r);
+  sel.addEventListener('change', () => { scena.ustawStudio(sel.value as StudioML); pamiec.pisz('mameleon_studio', sel.value); });
+}
 $('podklad').addEventListener('change', (e) => void wybierzPodklad((e.target as HTMLSelectElement).value));
 $('glosy').addEventListener('click', () => void dzwiek.ctx.resume().then(przygotujGlosy));
 $('podglad').addEventListener('click', () => void graj(false));

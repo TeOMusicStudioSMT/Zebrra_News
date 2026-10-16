@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { miejscaKanapy, harmonogramRozmowy, krokRozmowyW, nastrojW, planKamery, mieszajKolor, type KwestiaRozmowy } from '../src/mameLeonPlan.ts';
+import { OSLONY, FOTEL, miejscaGosci, okladka, ustawienie, wycinek } from '../src/studioMameLeon.ts';
 import { ekranKwestii, czyTaniec, linkNaEkranie, belkaTanca, nazwaOkresu, przelaczWystep, type Kwestia, type Wystep } from '../src/plan.ts';
 
 const kw = (nr: number, kto: string, nastroj: string | null = null): KwestiaRozmowy => ({ nr, typ: kto === 'kameleon' ? 'host' : 'gosc', kto, imie: kto, glos: kto, nastroj, tekst: 'Krótka kwestia rozmowy.' });
@@ -60,4 +61,19 @@ test('🩰 link na ekranie, belka, turnieje, wybór występów', () => {
   for (const id of ['a', 'b', 'c', 'd']) l = przelaczWystep(l, id);
   assert.deepEqual(l, ['a', 'b', 'c']);
   assert.deepEqual(przelaczWystep(l, 'b'), ['a', 'c']);
+});
+
+test('🌃 scenografia Suwerena: okładka 16:9, postać siada biodrami na zmierzonej linii, zbliżenie nie wychodzi poza kadr', () => {
+  const o = okladka(2000, 1116, 1280, 720);
+  assert.ok(Math.abs(o.h - 720) < 1e-9 && o.w >= 1280, 'cover: pełna wysokość, boki ucięte po równo');
+  const u = ustawienie(FOTEL, o, 1280, 720, 200);
+  // biodra (0,7 × skala nad stopami) trafiają w linię bioder z obrazu, czubek głowy w górę zmierzoną
+  const pyB = o.y + FOTEL.biodra * o.h, pyG = o.y + FOTEL.gora * o.h;
+  assert.ok(Math.abs((720 / 2 - (u.y + 0.7 * u.skala) * 200) - pyB) < 1e-6);
+  assert.ok(Math.abs((720 / 2 - (u.y + 1.75 * u.skala) * 200) - pyG) < 1e-6);
+  assert.deepEqual(miejscaGosci(3).map((m) => m.x), [0.58, 0.6725, 0.765]);
+  for (const m of miejscaGosci(3)) assert.ok(m.x > OSLONY[1].x0 && m.x < OSLONY[1].x1 && m.biodra > OSLONY[1].y0, 'goście na kanapie, biodra za jej przodem');
+  assert.ok(FOTEL.x > OSLONY[0].x0 && FOTEL.x < OSLONY[0].x1 && FOTEL.biodra > OSLONY[0].y0, 'gospodarz za biurkiem');
+  assert.deepEqual(wycinek(1270, 10, 2, 1280, 720), { x: 640, y: 0, w: 640, h: 360 });
+  assert.deepEqual(wycinek(640, 360, 0.5, 1280, 720), { x: 0, y: 0, w: 1280, h: 720 });
 });
