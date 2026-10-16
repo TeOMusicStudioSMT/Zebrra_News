@@ -19,7 +19,7 @@ import { STUDIA_ML, type StudioML } from './studioMameLeon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface Gosc { rodzaj: 'teogochi' | 'bryla'; id: string; imie: string; dziedzina: string | null; xp: number | null; opis: string | null; glos: string; bryla: string | null }
-interface Odcinek { id: string; stan: string; powod: string | null; temat: string; uwagi: string; jezyk: string; goscie: Gosc[]; rozmowa: { kto: string; tekst: string; nastroj?: string }[] | null; plik: string | null; utworzono: string }
+interface Odcinek { id: string; stan: string; powod: string | null; temat: string; uwagi: string; jezyk: string; goscie: Gosc[]; rozmowa: { kto: string; tekst: string; nastroj?: string }[] | null; plik: string | null; utworzono: string; oprawa?: { start: string[]; end: string[] } | null; uwagaOprawy?: string | null }
 interface Kandydat { id: string; imie: string; dziedzina: string | null; xp: number | null }
 interface Stan { odcinki: Odcinek[]; kandydaci: Kandydat[]; gospodarz: { id: string; imie: string; emoji: string }; nastroje: Record<string, Nastroj>; jezyki: Record<string, string>; maxGosci: number }
 interface AssetL { id: string; nazwa: string; stan?: string; tekstury?: boolean; ruchy?: { ruch: string; glb?: string | null }[] }
@@ -88,11 +88,13 @@ function rysujPanel(): void {
     el('div', { class: 'odcinekGlowa' }, el('b', {}, `🦎 ${o.temat}`), el('code', {}, `${o.id} · ${o.jezyk}`)),
     el('div', {}, `🛋️ ${o.goscie.map((g) => g.imie).join(', ')} · ${STANY[o.stan] ?? o.stan}`),
     o.powod ? el('div', { class: 'blad' }, o.powod) : null,
+    o.plik ? el('small', {}, `🎬 oprawa: ${o.oprawa ? [...o.oprawa.start, '▶ odcinek', ...o.oprawa.end].join(' → ') : 'bez klocków'}${o.uwagaOprawy ? ` · ⚠ ${o.uwagaOprawy}` : ''}`) : null,
     S.edycja === o.id ? edytor(o) : null,
     o.plik ? el('video', { class: 'wideo', controls: true, preload: 'none', src: `/api/mame-leon/${o.id}/wideo` }) : null,
     el('div', { class: 'rzad' },
       o.rozmowa?.length ? el('button', { class: 'przycisk glowny maly', onclick: () => void wybierz_(o.id) }, '🎥 do studia') : null,
       o.rozmowa?.length && S.edycja !== o.id ? el('button', { class: 'przycisk maly', onclick: () => { S.edycja = o.id; rysujPanel(); } }, '✎ popraw') : null,
+      o.plik ? el('button', { class: 'przycisk maly', title: 'Klocki z _OtakOs_Klocki/Klocki Mame Show (start/end) jeszcze raz — np. po dołożeniu nowych', onclick: () => void akcja(o, 'oprawa') }, '↻ oprawa') : null,
       o.stan !== 'robi' ? el('button', { class: 'przycisk maly', onclick: () => void akcja(o, 'ponow') }, '↻ nowa rozmowa') : null,
       el('button', { class: 'przycisk maly usun', onclick: () => void akcja(o, 'usun') }, '🗑'))));
   $('panelOdcinkow').replaceChildren(formularz, el('h3', {}, `Odcinki (${st.odcinki.length})`), ...lista);
@@ -132,8 +134,9 @@ async function utworz(): Promise<void> {
     await wczytaj(d.odcinek.id);
   } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
 }
-async function akcja(o: Odcinek, co: 'ponow' | 'usun'): Promise<void> {
+async function akcja(o: Odcinek, co: 'ponow' | 'usun' | 'oprawa'): Promise<void> {
   try {
+    if (co === 'oprawa') { komunikat('🎬 Nakładam klocki start/end…'); const d = await api<{ odcinek: Odcinek }>(`/api/mame-leon/${o.id}/oprawa`, { method: 'POST' }); komunikat(`🎬 Oprawa: ${d.odcinek.oprawa ? [...d.odcinek.oprawa.start, '▶', ...d.odcinek.oprawa.end].join(' → ') : 'bez klocków'}${d.odcinek.uwagaOprawy ? ` · ⚠ ${d.odcinek.uwagaOprawy}` : ''}`, !!d.odcinek.uwagaOprawy); }
     if (co === 'ponow') await api(`/api/mame-leon/${o.id}/ponow`, { method: 'POST' });
     if (co === 'usun') { if (!confirm('Usunąć odcinek? (nagranie w Montażowni zostaje)')) return; await api(`/api/mame-leon/${o.id}`, { method: 'DELETE' }); if (S.odcinek?.id === o.id) S.odcinek = null; }
     await wczytaj();
