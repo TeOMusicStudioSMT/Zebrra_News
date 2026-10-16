@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { miejscaKanapy, harmonogramRozmowy, krokRozmowyW, nastrojW, planKamery, mieszajKolor, type KwestiaRozmowy } from '../src/mameLeonPlan.ts';
 import { OSLONY, FOTEL, miejscaGosci, okladka, ustawienie, wycinek } from '../src/studioMameLeon.ts';
+import { rolaSiedzaca, rolaGestu, przydzialRuchow, czyGorna } from '../src/ruchyKanapy.ts';
 import { ekranKwestii, czyTaniec, linkNaEkranie, belkaTanca, nazwaOkresu, przelaczWystep, type Kwestia, type Wystep } from '../src/plan.ts';
 
 const kw = (nr: number, kto: string, nastroj: string | null = null): KwestiaRozmowy => ({ nr, typ: kto === 'kameleon' ? 'host' : 'gosc', kto, imie: kto, glos: kto, nastroj, tekst: 'Krótka kwestia rozmowy.' });
@@ -76,4 +77,37 @@ test('🌃 scenografia Suwerena: okładka 16:9, postać siada biodrami na zmierz
   assert.ok(FOTEL.x > OSLONY[0].x0 && FOTEL.x < OSLONY[0].x1 && FOTEL.biodra > OSLONY[0].y0, 'gospodarz za biurkiem');
   assert.deepEqual(wycinek(1270, 10, 2, 1280, 720), { x: 640, y: 0, w: 640, h: 360 });
   assert.deepEqual(wycinek(640, 360, 0.5, 1280, 720), { x: 0, y: 0, w: 1280, h: 720 });
+});
+
+// prawdziwe nazwy klipów z brył Katedry (Kot Tancerz, Zlat Kadabra) i z biblioteki Meshy
+const KOT = ['Armature|walking_man|baselayer', 'Idle', 'Boom_Dance', 'Agree_Gesture', 'Big_Wave_Hello', 'Chair_Sit_Idle_F', 'Chair_Sit_Idle_M', 'Talk_Passionately', 'Sit_to_Stand_Transition_F', 'Victory_Cheer', 'Big_Heart_Gesture', 'Hip_Hop_Dance'];
+test('🪑 role na siedząco z nazw klipów: siedzenie, mowa, radość; przejścia i taniec odrzucone', () => {
+  assert.equal(rolaSiedzaca('Chair_Sit_Idle_F'), 'siedzi');
+  assert.equal(rolaSiedzaca('Sit_on_Chair_Arms_Crossed'), 'siedzi');
+  assert.equal(rolaSiedzaca('Sitting_Answering_Questions'), 'mowi');
+  assert.equal(rolaSiedzaca('Sit_Thumbs_Up_Right'), 'mowi');
+  assert.equal(rolaSiedzaca('Sitting_Clap'), 'okrzyk');
+  assert.equal(rolaSiedzaca('Seated_Fist_Pump'), 'okrzyk');
+  assert.equal(rolaSiedzaca('Sit_to_Stand_Transition_F'), null);
+  assert.equal(rolaSiedzaca('Stand_Clap_and_Sit_Down'), null);
+  assert.equal(rolaSiedzaca('Talk_Passionately'), null, 'gest stojący to nie siedzenie');
+  assert.equal(rolaGestu('Talk_with_Hands_Open'), 'mowi');
+  assert.equal(rolaGestu('Victory_Fist_Pump'), 'okrzyk');
+  assert.equal(rolaGestu('Hip_Hop_Dance'), null);
+});
+test('🪑 przydział: sam z nazw (gesty stojące, gdy brak siedzących); zapisany w programie wygrywa — tylko istniejące klipy', () => {
+  const a = przydzialRuchow(KOT);
+  assert.equal(a.siedzi, 'Chair_Sit_Idle_F');
+  assert.deepEqual(a.mowi, ['Agree_Gesture', 'Big_Wave_Hello', 'Talk_Passionately', 'Big_Heart_Gesture']);
+  assert.deepEqual(a.okrzyk, ['Victory_Cheer']);
+  assert.equal(a.auto, true);
+  const s = przydzialRuchow([...KOT, 'Sitting_Answering_Questions', 'Sitting_Clap']);
+  assert.deepEqual([s.mowi, s.okrzyk], [['Sitting_Answering_Questions'], ['Sitting_Clap']], 'gesty na siedząco mają pierwszeństwo');
+  const z = przydzialRuchow(KOT, { siedzi: 'Chair_Sit_Idle_M', mowi: ['Talk_Passionately', 'Nie_ma'], okrzyk: [] });
+  assert.deepEqual([z.siedzi, z.mowi, z.okrzyk, z.auto], ['Chair_Sit_Idle_M', ['Talk_Passionately'], [], false]);
+  assert.equal(przydzialRuchow(['Idle', 'Walk']).siedzi, null, 'bez klipu siedzenia — studio poda zestaw 🪑 z Meshy');
+});
+test('🪑 kości riga Meshy: góra (gest) i dół (siedzenie)', () => {
+  for (const g of ['Spine01.quaternion', 'neck.quaternion', 'Head.quaternion', 'LeftShoulder.quaternion', 'RightForeArm.quaternion', 'LeftHand.quaternion']) assert.equal(czyGorna(g), true, g);
+  for (const d of ['Hips.position', 'Hips.quaternion', 'LeftUpLeg.quaternion', 'RightLeg.quaternion', 'LeftFoot.quaternion', 'RightToeBase.quaternion', 'Armature.quaternion']) assert.equal(czyGorna(d), false, d);
 });

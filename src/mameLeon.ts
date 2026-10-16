@@ -8,11 +8,13 @@
  */
 import { el } from './golDnia';
 import { utworzDzwiek, type Utwor } from './dzwiek';
-import { prowadzacyProceduralny, prowadzacyZBryly, type Prowadzacy } from './prowadzacy';
+import { prowadzacyProceduralny, type Prowadzacy } from './prowadzacy';
 import { krokUst, START_UST, type StanUst } from './usta';
 import { kameleonProceduralny, type Kameleon } from './kameleon';
 import { harmonogramRozmowy, krokRozmowyW, nastrojW, planKamery, type KrokRozmowy, type KwestiaRozmowy, type Nastroj } from './mameLeonPlan';
 import { utworzScene } from './scenaMameLeon';
+import { postacSiedzaca, type Siedzacy } from './siedzacy';
+import type { Przydzial } from './ruchyKanapy';
 import { STUDIA_ML, type StudioML } from './studioMameLeon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,7 +42,7 @@ const dzwiek = utworzDzwiek();
 const scena = utworzScene($<HTMLCanvasElement>('kadr'));
 const S = {
   stan: null as Stan | null, assety: [] as AssetL[], glosy: null as Glosy | null, glosyStada: {} as Record<string, { profil?: string; voicestudio?: string }>,
-  wybor: [] as WyborGoscia[], temat: '', uwagi: '', odcinek: null as Odcinek | null, kwestie: [] as KwestiaRozmowy[], edycja: null as string | null,
+  ruchy: {} as Record<string, Partial<Przydzial>>, wybor: [] as WyborGoscia[], temat: '', uwagi: '', odcinek: null as Odcinek | null, kwestie: [] as KwestiaRozmowy[], edycja: null as string | null,
   gospodarz: null as Prowadzacy | null, kameleon: null as Kameleon | null, goscie: [] as Prowadzacy[], usta: new Map<string, StanUst>(),
   bufory: new Map<number, AudioBuffer | null>(), utwory: [] as Utwor[], podklad: null as AudioBuffer | null,
   gra: null as null | { t0: number; kroki: KrokRozmowy[]; dlugosc: number; nagrywa: boolean },
@@ -150,34 +152,98 @@ async function wybierz_(id: string): Promise<void> {
   rysujPanel();
 }
 
+/** Postać na siedząco: bryła (klip siedzenia z riga + gesty górą ciała, przydział z programu) albo postać zastępcza. */
 async function postac(kto: string, asset: string | null, zapas: () => Prowadzacy): Promise<Prowadzacy> {
   const a = asset ? S.assety.find((x) => x.id === asset) : null;
   if (a) {
-    try { return await prowadzacyZBryly(kto, `/api/assety3d/${a.id}/plik/model.glb`, (a.ruchy ?? []).filter((r) => r.glb).map((r) => `/api/assety3d/${a.id}/plik/${r.glb}`)); }
+    try { return await postacSiedzaca(kto, `/api/assety3d/${a.id}/plik/model.glb`, (a.ruchy ?? []).filter((r) => r.glb).map((r) => `/api/assety3d/${a.id}/plik/${r.glb}`), S.ruchy[a.id] ?? null); }
     catch (e) { komunikat(`⚠ Bryła „${a.nazwa}” się nie wczytała (${(e as Error).message}) — postać zastępcza.`, true); }
   }
   return zapas();
 }
 
-/** Wybór bryły dla gospodarza i każdego gościa (zapamiętany); goście-bryły domyślnie swoją bryłą. */
+const ROLE: Record<string, string> = { '': '—', siedzi: '🪑 siedzi', mowi: '🗣️ mówi', okrzyk: '🎉 radość' };
+/** ✎ Ruchy bryły w programie: rola każdego klipu → na stałe w moście (`/api/mame-leon/ruchy/:bryla`). */
+function edytorRuchow(asset: string, s: Siedzacy): HTMLElement {
+  const rola = new Map<string, string>();
+  if (s.przydzial.siedzi) rola.set(s.przydzial.siedzi, 'siedzi');
+  for (const n of s.przydzial.mowi) rola.set(n, 'mowi');
+  for (const n of s.przydzial.okrzyk) rola.set(n, 'okrzyk');
+  const klipy = s.klipy.filter((n) => !/baselayer/i.test(n));
+  const zapisz = async (przydzial: Przydzial | null) => {
+    try {
+      await api(`/api/mame-leon/ruchy/${asset}`, { method: 'PUT', body: JSON.stringify({ przydzial }) });
+      if (przydzial) S.ruchy[asset] = przydzial; else delete S.ruchy[asset];
+      komunikat(przydzial ? '🪑 Ruchy zapisane w programie na stałe.' : '🪑 Przydział zdjęty — studio dobiera ruchy samo.');
+      await ustawPostacie();
+    } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  };
+  return el('details', {}, el('summary', {}, '✎ ruchy w programie'),
+    el('div', { class: 'ruchy' }, klipy.map((n) => el('div', { class: 'wiersz' }, el('span', { class: 'imieGlosu', title: n }, n.slice(0, 34)),
+      el('select', { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v === 'siedzi') for (const [k, r] of rola) if (r === 'siedzi') rola.delete(k); if (v) rola.set(n, v); else rola.delete(n); } },
+        Object.entries(ROLE).map(([k, v]) => el('option', { value: k, selected: (rola.get(n) ?? '') === k }, v)))))),
+    el('div', { class: 'rzad' },
+      el('button', { class: 'przycisk glowny maly', onclick: () => void zapisz({ siedzi: [...rola].find(([, r]) => r === 'siedzi')?.[0] ?? null, mowi: [...rola].filter(([, r]) => r === 'mowi').map(([k]) => k), okrzyk: [...rola].filter(([, r]) => r === 'okrzyk').map(([k]) => k) }) }, '💾 Zapisz na stałe'),
+      el('button', { class: 'przycisk maly', onclick: () => void zapisz(null) }, '↺ dobieraj same')),
+    el('small', {}, 'Gesty mowy i radości grają tylko górą ciała — nogi zostają w siedzeniu, więc pasują też gesty stojące.'));
+}
+
+/** 🪑 Bryła bez klipu siedzenia: zestaw „kanapa” z Meshy (płatny — wycena i zgoda przed wysyłką). */
+async function dograjKanape(a: AssetL): Promise<void> {
+  try {
+    const z = await api<{ akcje: { id: number; nazwa: string }[] }>(`/api/assety3d/chmura/${a.id}/zestaw/kanapa`);
+    if (!z.akcje.length) { komunikat('Ta bryła ma już wszystkie ruchy kanapy.'); return; }
+    const w = await api<{ zlecenie: unknown; kredyty: number; usdOkolo: number; saldo: number | null; wystarczy: boolean }>(`/api/assety3d/chmura/${a.id}/wycena`, { method: 'POST', body: JSON.stringify({ zlecenie: { rodzaj: 'akcje', akcje: z.akcje.map((x) => x.id) } }) });
+    if (!confirm(`🪑 Ruchy kanapy z Meshy dla „${a.nazwa}”:\n${z.akcje.map((x) => `· ${x.nazwa}`).join('\n')}\n\nKoszt: ${w.kredyty} kredytów (≈ $${w.usdOkolo}), saldo: ${w.saldo ?? '?'}${w.wystarczy ? '' : ' — NIE WYSTARCZY'}.\nRig bryły idzie do Meshy. Zlecić?`)) return;
+    const d = await api<{ zadanie: { id: string } }>(`/api/assety3d/chmura/${a.id}/zlec`, { method: 'POST', body: JSON.stringify({ zlecenie: w.zlecenie, zgodaKredyty: w.kredyty }) });
+    komunikat(`🪑 Zlecone w Meshy (${w.kredyty} kr.) — czekam na ruchy (zwykle kilka minut)…`);
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      const s = await api<{ zadanie: { stan: string; blad: string | null; postep?: number } }>(`/api/assety3d/chmura/zadanie/${d.zadanie.id}`).catch(() => null);
+      if (!s) continue;
+      if (s.zadanie.stan === 'blad') { komunikat(`⚠ Meshy: ${s.zadanie.blad}`, true); return; }
+      if (s.zadanie.stan === 'gotowe') {
+        S.assety = await fetch('/api/assety3d').then((r) => r.json()).then((j) => (j.assety ?? []).filter((x: AssetL) => x.stan !== 'blad')).catch(() => S.assety);
+        komunikat('🪑 Ruchy kanapy gotowe — postać siada.'); await ustawPostacie(); return;
+      }
+      komunikat(`🪑 Meshy liczy ruchy kanapy… ${s.zadanie.postep ?? 0}%`);
+    }
+  } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+}
+
+/** Wybór bryły dla gospodarza i każdego gościa (zapamiętany); goście-bryły domyślnie swoją bryłą. Wszyscy SIEDZĄ. */
 async function ustawPostacie(): Promise<void> {
   const o = S.odcinek!;
   const pole = $('postacie'); pole.replaceChildren();
-  const wybor = (klucz: string, domyslna: string | null, etykieta: string, zapas: string, zmiana: () => void) => {
-    const sel = el('select', { onchange: () => { pamiec.pisz(klucz, sel.value || '-'); zmiana(); } },
+  const wybor = (klucz: string, domyslna: string | null, etykieta: string, zapas: string) => {
+    const sel = el('select', { onchange: () => { pamiec.pisz(klucz, sel.value || '-'); void ustawPostacie(); } },
       el('option', { value: '' }, zapas), S.assety.map((a) => el('option', { value: a.id }, `🗿 ${a.nazwa.slice(0, 50)}${a.ruchy?.length ? ` · ${a.ruchy.length} ruchów` : ''}`)));
     const zap = pamiec.czytaj(klucz);
     sel.value = zap === '-' ? '' : S.assety.some((a) => a.id === zap) ? zap : domyslna && S.assety.some((a) => a.id === domyslna) ? domyslna : '';
-    pole.append(el('div', { class: 'host' }, el('b', {}, etykieta), sel));
-    return sel;
+    const div = el('div', { class: 'host' }, el('b', {}, etykieta), sel);
+    pole.append(div);
+    return { sel, div };
   };
-  const selG = wybor('mameleon_bryla_kameleon', null, '🦎 Mame Leon', 'kameleon proceduralny (skóra w barwie nastroju)', () => void ustawPostacie());
-  const selGosci = o.goscie.map((g, i) => wybor(`mameleon_bryla_${g.rodzaj}_${g.id}`, g.bryla, `🛋️ ${g.imie}`, `stworek w barwie ${BARWY_GOSCI[i]}`, () => void ustawPostacie()));
+  /** Pod wyborem: jak postać się rusza, ✎ przydział ruchów albo 🪑 dograj kanapę. */
+  const opis = (w: { sel: HTMLSelectElement; div: HTMLElement }, p: Prowadzacy) => {
+    w.div.append(el('small', {}, p.opisRuchu));
+    const a = S.assety.find((x) => x.id === w.sel.value);
+    const s = p as Partial<Siedzacy>;
+    if (!a || !s.klipy) return;
+    if (s.siedzi === false) w.div.append(el('button', { class: 'przycisk maly', onclick: () => void dograjKanape(a) }, '🪑 dograj ruchy kanapy (Meshy, płatne)'));
+    w.div.append(edytorRuchow(a.id, s as Siedzacy));
+  };
+  const wG = wybor('mameleon_bryla_kameleon', null, '🦎 Mame Leon', 'kameleon proceduralny (skóra w barwie nastroju)');
+  const wGosci = o.goscie.map((g, i) => wybor(`mameleon_bryla_${g.rodzaj}_${g.id}`, g.bryla, `🛋️ ${g.imie}`, `stworek w barwie ${BARWY_GOSCI[i]}`));
   S.kameleon = null;
-  S.gospodarz = await postac('kameleon', selG.value || null, () => { const k = kameleonProceduralny('kameleon'); S.kameleon = k; return k; });
+  S.gospodarz = await postac('kameleon', wG.sel.value || null, () => { const k = kameleonProceduralny('kameleon', { siedzi: true }); S.kameleon = k; return k; });
+  opis(wG, S.gospodarz);
   scena.ustawGospodarza(S.gospodarz);
   S.goscie = [];
-  for (const [i, g] of o.goscie.entries()) S.goscie.push(await postac(`g${i + 1}`, selGosci[i].value || null, () => prowadzacyProceduralny(`g${i + 1}`, BARWY_GOSCI[i])));
+  for (const [i, g] of o.goscie.entries()) {
+    const p = await postac(`g${i + 1}`, wGosci[i].sel.value || null, () => prowadzacyProceduralny(`g${i + 1}`, BARWY_GOSCI[i], { siedzi: true }));
+    opis(wGosci[i], p); S.goscie.push(p);
+  }
   scena.ustawGosci(S.goscie);
   S.usta = new Map(['kameleon', ...o.goscie.map((_, i) => `g${i + 1}`)].map((k) => [k, START_UST]));
   await rysujGlosy();
@@ -331,6 +397,7 @@ $('nagraj').addEventListener('click', () => void graj(true));
 $('stop').addEventListener('click', () => { zatrzymaj(); komunikat('⏹ Zatrzymane.'); });
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);
+  S.ruchy = await api<{ ruchy: Record<string, Partial<Przydzial>> }>('/api/mame-leon/ruchy').then((d) => d.ruchy).catch(() => ({}));
   await wczytajUtwory().catch(() => {});
   await wczytaj();
 })().catch((e) => { $('opis').textContent = `⚠ ${(e as Error).message}`; komunikat('Most Katedry nie odpowiada albo nie zna Mame Leon Show (restart mostu po aktualizacji).', true); });

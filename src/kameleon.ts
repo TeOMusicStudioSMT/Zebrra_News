@@ -9,7 +9,7 @@ import type { Prowadzacy } from './prowadzacy';
 
 export interface Kameleon extends Prowadzacy { ustawBarwe(kolor: string): void; barwa(): string }
 
-export function kameleonProceduralny(kto = 'kameleon'): Kameleon {
+export function kameleonProceduralny(kto = 'kameleon', { siedzi = false } = {}): Kameleon {
   const grupa = new THREE.Group();
   const skora = new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.45, metalness: 0.05 });
   const skoraJasna = new THREE.MeshStandardMaterial({ color: '#86efac', roughness: 0.5 });
@@ -20,7 +20,8 @@ export function kameleonProceduralny(kto = 'kameleon'): Kameleon {
   const dodaj = <T extends THREE.Object3D>(r: THREE.Object3D, o: T, x = 0, y = 0, z = 0): T => { o.position.set(x, y, z); r.add(o); return o; };
 
   // nogi, tułów w marynarce z muszką
-  for (const x of [-0.12, 0.12]) dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.48, 4, 10), skora), x, 0.36, 0);
+  // 🪑 w fotelu: nogi poziomo do przodu (biurko je chowa)
+  for (const x of [-0.12, 0.12]) { const n = dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.48, 4, 10), skora), x, siedzi ? 0.66 : 0.36, siedzi ? 0.26 : 0); if (siedzi) n.rotation.x = Math.PI / 2; }
   const tulow = dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.42, 6, 16), marynarka), 0, 0.98, 0);
   tulow.scale.set(1, 1, 0.8);
   dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.3, 4, 12), skoraJasna), 0, 1.0, 0.12).scale.set(0.9, 1, 0.5);   // jasny brzuch

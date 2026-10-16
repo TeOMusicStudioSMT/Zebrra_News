@@ -11,7 +11,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { StanUst } from './usta';
 
 const WZROST = 1.75;
-const loader = new GLTFLoader();
+export const loader = new GLTFLoader();
 
 export type Chwila = 'stoi' | 'mowi' | 'okrzyk';
 export interface Prowadzacy {
@@ -50,7 +50,7 @@ function paski(jasny: string, ciemny: string, ile = 14, pion = false): THREE.Can
 interface Czesci { glowa: THREE.Group; szczeka: THREE.Object3D; ramieL: THREE.Group; ramieP: THREE.Group; tulow: THREE.Object3D }
 
 /** Postać proceduralna — każda część z własną geometrią i materiałem (zwalniane w `zwolnij`). */
-function proceduralny(kto: string, kolor: string): { grupa: THREE.Group; cz: Czesci } {
+function proceduralny(kto: string, kolor: string, siedzi = false): { grupa: THREE.Group; cz: Czesci } {
   const grupa = new THREE.Group();
   const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.55, ...o });
   const dodaj = <T extends THREE.Object3D>(rodzic: THREE.Object3D, o: T, x = 0, y = 0, z = 0): T => { o.position.set(x, y, z); rodzic.add(o); return o; };
@@ -58,7 +58,8 @@ function proceduralny(kto: string, kolor: string): { grupa: THREE.Group; cz: Cze
   const skora = zebra ? mat({ map: paski('#f8fafc', '#0b0b0b', 12) }) : lew ? mat({ color: '#e0a43a' }) : mat({ color: kolor || '#22c55e' });
   const strój = zebra ? mat({ color: '#0f172a', roughness: 0.35 }) : lew ? mat({ color: '#d4a017', metalness: 0.55, roughness: 0.3 }) : mat({ color: new THREE.Color(kolor || '#22c55e').multiplyScalar(0.6) });
   // nogi i tułów (żakiet / garnitur)
-  for (const x of [-0.12, 0.12]) dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 10), zebra || lew ? mat({ color: '#111827' }) : skora), x, 0.36, 0);
+  // 🪑 na siedząco (Mame Leon Show): nogi poziomo do przodu na wysokości bioder — uda na siedzisku, resztę chowa mebel
+  for (const x of [-0.12, 0.12]) { const n = dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 10), zebra || lew ? mat({ color: '#111827' }) : skora), x, siedzi ? 0.66 : 0.36, siedzi ? 0.26 : 0); if (siedzi) n.rotation.x = Math.PI / 2; }
   const tulow = dodaj(grupa, new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 6, 16), strój), 0, 0.98, 0);
   tulow.scale.set(1, 1, 0.75);
   if (zebra) dodaj(grupa, new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 3), mat({ color: '#22c55e' })), 0, 1.08, 0.17).rotation.set(Math.PI, 0, 0);   // zielona klapa
@@ -110,7 +111,7 @@ function proceduralny(kto: string, kolor: string): { grupa: THREE.Group; cz: Cze
   return { grupa, cz: { glowa, szczeka, ramieL, ramieP, tulow } };
 }
 
-function zwolnijObiekt(o: THREE.Object3D): void {
+export function zwolnijObiekt(o: THREE.Object3D): void {
   o.traverse((x) => {
     const m = x as THREE.Mesh;
     m.geometry?.dispose?.();
@@ -120,8 +121,8 @@ function zwolnijObiekt(o: THREE.Object3D): void {
 }
 
 /** Postać proceduralna jako prowadzący: gesty i usta liczone tu. */
-export function prowadzacyProceduralny(kto: string, kolor: string): Prowadzacy {
-  const { grupa, cz } = proceduralny(kto, kolor);
+export function prowadzacyProceduralny(kto: string, kolor: string, { siedzi = false } = {}): Prowadzacy {
+  const { grupa, cz } = proceduralny(kto, kolor, siedzi);
   let t = 0, gest = 0;
   return {
     kto, grupa, zrodlo: 'proceduralny', opisRuchu: 'postać proceduralna · szczęka i głowa z głośności głosu',
