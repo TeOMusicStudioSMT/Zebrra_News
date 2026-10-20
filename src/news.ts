@@ -18,7 +18,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 interface Narrator { imie: string; imieEn?: string; emoji: string; rola?: string; kolor?: string | null }
 interface Odcinek { id: string; stan: string; powod: string | null; dzien: string; auto: boolean; jezyk: string; narrator: string; wspolprowadzacy: string[]; newsy: NewsDnia[]; raport?: { nazwa: string; ok: boolean; blad?: string }[];
   scenariusz: { intro: string; newsy: string[]; outro: string } | null; plik: string | null; utworzono: string; oprawa?: { start: string[]; end: string[] } | null; uwagaOprawy?: string | null; uwagaObrazow?: string | null }
-interface Ustawienia { auto: boolean; godzina: number; jezyk: string; narrator: string; wspolprowadzacy: string[]; ile: number; obrazy: boolean; zrodla: { nazwa: string; url: string; region: string }[]; ostatniAuto: string | null }
+interface Ustawienia { auto: boolean; godzina: number; jezyk: string; narrator: string; wspolprowadzacy: string[]; ile: number; obrazy: boolean; wybor?: string; zrodla: { nazwa: string; url: string; region: string }[]; ostatniAuto: string | null }
 interface Stan { odcinki: Odcinek[]; ustawienia: Ustawienia; jezyki: Record<string, string>; narratorzy: Record<string, Narrator>; minNewsow: number; maxNewsow: number; maxWspol: number }
 interface AssetL { id: string; nazwa: string; stan?: string; ruchy?: { ruch: string; glb?: string | null }[] }
 
@@ -66,7 +66,9 @@ function rysujPanel(): void {
     el('div', { class: 'rzad' },
       el('label', { class: 'inline' }, 'Język: '), el('select', { onchange: (e: Event) => void ustaw({ jezyk: (e.target as HTMLSelectElement).value }) }, Object.entries(st.jezyki).map(([k, v]) => el('option', { value: k, selected: k === u.jezyk }, v))),
       el('label', { class: 'inline' }, ' Newsów: '), el('input', { type: 'number', min: st.minNewsow, max: st.maxNewsow, value: u.ile, class: 'liczba', onchange: (e: Event) => void ustaw({ ile: Number((e.target as HTMLInputElement).value) }) }),
-      el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: u.obrazy, onchange: (e: Event) => void ustaw({ obrazy: (e.target as HTMLInputElement).checked }) }), ' 🎨 ilustracje FLUX')),
+      el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: u.obrazy, onchange: (e: Event) => void ustaw({ obrazy: (e.target as HTMLInputElement).checked }) }), ' 🎨 ilustracje FLUX'),
+      el('label', { class: 'inline' }, ' Tematy: '), el('select', { title: 'różnorodne = świeże z różnych dziedzin; zaskakujące = model wybiera z ~24 kandydatów najbardziej zaskakujące, a ważne', onchange: (e: Event) => void ustaw({ wybor: (e.target as HTMLSelectElement).value }) },
+        el('option', { value: 'roznorodne', selected: (u.wybor ?? 'roznorodne') === 'roznorodne' }, '🧭 różnorodne'), el('option', { value: 'zaskakujace', selected: u.wybor === 'zaskakujace' }, '🤯 zaskakujące'))),
     el('div', { class: 'rzad' }, el('label', { class: 'inline' }, 'Prowadzi: '),
       el('select', { onchange: (e: Event) => void ustaw({ narrator: (e.target as HTMLSelectElement).value }) }, prow.map(([k, n]) => el('option', { value: k, selected: k === u.narrator }, `${n.emoji} ${n.imie}${n.rola === 'prowadzacy' ? ' ★' : ''}`)))),
     el('div', { class: 'rzad' }, el('small', {}, `Współprowadzą (0–${st.maxWspol}): `),
