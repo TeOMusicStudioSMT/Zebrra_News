@@ -8,6 +8,7 @@
  * 🩰 Zebrra Sports — taniec (Suweren 2026-10-16): odcinki `z-…` z `/api/zebrra-taniec` (services/ZebrraTaniec.js) idą tą
  * samą drogą: kwestie z faktów choreografii, ekran LED gra klip występu, klik w kadr otwiera link (odcinek TeO Game Show).
  */
+import { podepnijAutomat } from './automatWieczoru';
 import { utworzScene, type KadrStanu } from './scena';
 import { utworzDzwiek, type Utwor } from './dzwiek';
 import { prowadzacyProceduralny, prowadzacyZBryly, type Prowadzacy } from './prowadzacy';
@@ -23,7 +24,7 @@ interface OdcinekL { id: string; stan: string; mecz: Mecz; narrator: string; wsp
 interface MeczStudia extends Mecz { barwy: Barwy; monogramy: { gospodarze: string; goscie: string } }
 interface Studio { odcinek: OdcinekL & { gole: Gol[] }; kwestie: Kwestia[]; barwy: Barwy; monogramy: { gospodarze: string; goscie: string }; mecze?: MeczStudia[]; wystepy?: Wystep[] }
 /** 🩰 Odcinek taneczny z `/api/zebrra-taniec` (id `z-…`). */
-interface OdcinekTanca { id: string; stan: string; narrator: string; wspolprowadzacy: string[]; jezyk: string; wystepy: Wystep[]; scenariusz: unknown; utworzono: string; plik?: string | null }
+interface OdcinekTanca { id: string; stan: string; wieczor?: string; narrator: string; wspolprowadzacy: string[]; jezyk: string; wystepy: Wystep[]; scenariusz: unknown; utworzono: string; plik?: string | null }
 /** Most programu po id odcinka: `g-…` ⚽ Gol Dnia, `z-…` 🩰 taniec. */
 const most = (id: string) => (id.startsWith('z-') ? '/api/zebrra-taniec' : '/api/gol-dnia');
 const BEZ_MECZU: Mecz = { id: '', liga: null, data: null, gospodarze: '', goscie: '', wynik: [0, 0] };
@@ -363,6 +364,16 @@ $('glosy').addEventListener('click', () => void dzwiek.ctx.resume().then(przygot
 $('podglad').addEventListener('click', () => void graj(false));
 $('nagraj').addEventListener('click', () => void graj(true));
 $('stop').addEventListener('click', () => { zatrzymaj(); komunikat('⏹ Zatrzymane.'); });
+// 🌙 Wieczór Tańca: odcinek tańca z polem `wieczor` w stanie „studio” — nagranie bez klikania
+podepnijAutomat({
+  klucz: 'zebrra_automat_wieczoru', zajety: () => !!S.gra, przebudz: () => dzwiek.ctx.resume(),
+  znajdz: async (pomin) => {
+    const t = await api<{ odcinki: OdcinekTanca[] }>('/api/zebrra-taniec');
+    const o = t.odcinki.find((x) => x.wieczor && x.stan === 'studio' && !x.plik && !pomin.has(x.id));
+    return o ? { id: o.id, opis: `🩰 ${o.wystepy.map((w) => w.tancerz).join(' · ')} (Zebrra Sports)` } : null;
+  },
+  nagraj: async (id) => { pokazZakladke('studio'); await wczytajOdcinki(id); if (S.studio?.odcinek.id !== id) throw new Error('odcinek nie wczytał się do studia'); await graj(true); },
+});
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);
   await wczytajUtwory().catch(() => {});

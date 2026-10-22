@@ -6,6 +6,7 @@
  *     podkład z biblioteki, 🔊 głosy → ▶ podgląd → 🎥 nagranie kadru → `POST /api/mame-leon/:id/studio` → mp4 → Kronikarz → ✓.
  * Skóra Mame Leona przelewa się w barwę nastroju jego kwestii. DOM budowany elementami (el), bez wstrzykiwania HTML.
  */
+import { podepnijAutomat } from './automatWieczoru';
 import { el } from './golDnia';
 import { utworzDzwiek, type Utwor } from './dzwiek';
 import { prowadzacyProceduralny, type Prowadzacy } from './prowadzacy';
@@ -19,7 +20,7 @@ import { STUDIA_ML, type StudioML } from './studioMameLeon';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface Gosc { rodzaj: 'teogochi' | 'bryla'; id: string; imie: string; dziedzina: string | null; xp: number | null; opis: string | null; glos: string; bryla: string | null }
-interface Odcinek { id: string; stan: string; powod: string | null; temat: string; uwagi: string; jezyk: string; goscie: Gosc[]; rozmowa: { kto: string; tekst: string; nastroj?: string }[] | null; plik: string | null; utworzono: string; oprawa?: { start: string[]; end: string[] } | null; uwagaOprawy?: string | null }
+interface Odcinek { id: string; stan: string; wieczor?: string; powod: string | null; temat: string; uwagi: string; jezyk: string; goscie: Gosc[]; rozmowa: { kto: string; tekst: string; nastroj?: string }[] | null; plik: string | null; utworzono: string; oprawa?: { start: string[]; end: string[] } | null; uwagaOprawy?: string | null }
 interface Kandydat { id: string; imie: string; dziedzina: string | null; xp: number | null }
 interface Stan { odcinki: Odcinek[]; kandydaci: Kandydat[]; gospodarz: { id: string; imie: string; emoji: string }; nastroje: Record<string, Nastroj>; jezyki: Record<string, string>; maxGosci: number }
 interface AssetL { id: string; nazwa: string; stan?: string; tekstury?: boolean; ruchy?: { ruch: string; glb?: string | null }[] }
@@ -398,6 +399,16 @@ $('glosy').addEventListener('click', () => void dzwiek.ctx.resume().then(przygot
 $('podglad').addEventListener('click', () => void graj(false));
 $('nagraj').addEventListener('click', () => void graj(true));
 $('stop').addEventListener('click', () => { zatrzymaj(); komunikat('⏹ Zatrzymane.'); });
+// 🌙 Wieczór Tańca: tancerz i choreograf na kanapie — odcinek z polem `wieczor` w stanie „studio” nagrywa się sam
+podepnijAutomat({
+  klucz: 'mameleon_automat_wieczoru', zajety: () => !!S.gra, przebudz: () => dzwiek.ctx.resume(),
+  znajdz: async (pomin) => {
+    const st = await api<Stan>('/api/mame-leon');
+    const o = st.odcinki.find((x) => x.wieczor && x.stan === 'studio' && !x.plik && !pomin.has(x.id));
+    return o ? { id: o.id, opis: `🦎 ${o.goscie.map((g) => g.imie).join(' + ')} na kanapie` } : null;
+  },
+  nagraj: async (id) => { await wybierz_(id); await graj(true); },
+});
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);
   S.ruchy = await api<{ ruchy: Record<string, Partial<Przydzial>> }>('/api/mame-leon/ruchy').then((d) => d.ruchy).catch(() => ({}));
