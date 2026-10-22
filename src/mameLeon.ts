@@ -295,7 +295,7 @@ async function przygotujGlosy(): Promise<void> {
   const o = S.odcinek; if (!o) return;
   const bledy: string[] = [];
   for (const [i, k] of S.kwestie.entries()) {
-    if (S.bufory.has(k.nr)) continue;
+    if (S.bufory.get(k.nr)) continue;   // padnięty głos (null) próbujemy jeszcze raz
     komunikat(`🔊 Głos ${i + 1}/${S.kwestie.length}: ${k.imie}… (pierwszy raz liczy silnik głosu Katedry)`);
     try { S.bufory.set(k.nr, await dzwiek.dekoduj(`/api/mame-leon/${o.id}/glos/${k.nr}`)); }
     catch (e) { S.bufory.set(k.nr, null); bledy.push(`${k.nr}: ${(e as Error).message}`); }
@@ -305,11 +305,16 @@ async function przygotujGlosy(): Promise<void> {
 }
 
 let rec: MediaRecorder | null = null, kawalki: Blob[] = [], zerwane = false;
-async function graj(nagrywaj: boolean): Promise<void> {
+async function graj(nagrywaj: boolean, tylkoZGlosami = false): Promise<void> {
   if (!S.odcinek) return;
   zatrzymaj();
   await dzwiek.ctx.resume();
   await przygotujGlosy();
+  if (tylkoZGlosami) {   // 🤖 automat: bez kompletu głosów nie nagrywa napisami — spróbuje znów (gotowe głosy most trzyma)
+    const kw = S.kwestie;
+    const brak = kw.filter((k) => !S.bufory.get(k.nr)).length;
+    if (brak) throw new Error(`${brak} z ${kw.length} głosów nie gotowe (silnik głosu nie zdążył — karta zajęta?) — nagram, gdy będą wszystkie`);
+  }
   const { kroki, dlugosc } = harmonogramRozmowy(S.kwestie, Object.fromEntries(S.kwestie.map((k) => [k.nr, S.bufory.get(k.nr)?.duration ?? null])));
   if (nagrywaj) {
     if (typeof MediaRecorder === 'undefined' || !scena.kadr.captureStream) { komunikat('⚠ Ta przeglądarka nie nagrywa płótna (MediaRecorder/captureStream).', true); return; }
@@ -407,7 +412,7 @@ podepnijAutomat({
     const o = st.odcinki.find((x) => x.wieczor && x.stan === 'studio' && !x.plik && !pomin.has(x.id));
     return o ? { id: o.id, opis: `🦎 ${o.goscie.map((g) => g.imie).join(' + ')} na kanapie` } : null;
   },
-  nagraj: async (id) => { await wybierz_(id); await graj(true); },
+  nagraj: async (id) => { await wybierz_(id); await graj(true, true); },
 });
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);

@@ -192,7 +192,7 @@ async function przygotujGlosy(): Promise<boolean> {
   if (!S.studio) return false;
   const kw = S.studio.kwestie;
   for (const [i, k] of kw.entries()) {
-    if (S.bufory.has(k.nr)) continue;
+    if (S.bufory.get(k.nr)) continue;   // padnięty głos (null) próbujemy jeszcze raz
     komunikat(`🔊 Głos ${i + 1}/${kw.length}: ${imie(k.kto)}… (pierwszy raz liczy silnik głosu Katedry)`);
     try { S.bufory.set(k.nr, await dzwiek.dekoduj(`${most(S.studio.odcinek.id)}/${S.studio.odcinek.id}/glos/${k.nr}`)); }
     catch (e) { S.bufory.set(k.nr, null); S.bledyGlosu.push(`${k.nr}: ${(e as Error).message}`); }
@@ -204,11 +204,16 @@ async function przygotujGlosy(): Promise<boolean> {
 
 // ── odtwarzanie i nagranie ──
 let rec: MediaRecorder | null = null, kawalki: Blob[] = [], zerwane = false;
-async function graj(nagrywaj: boolean): Promise<void> {
+async function graj(nagrywaj: boolean, tylkoZGlosami = false): Promise<void> {
   if (!S.studio) return;
   zatrzymaj();
   await dzwiek.ctx.resume();
   await przygotujGlosy();
+  if (tylkoZGlosami) {   // 🤖 automat: bez kompletu głosów nie nagrywa napisami — spróbuje znów (gotowe głosy most trzyma)
+    const kw = S.studio?.kwestie ?? [];
+    const brak = kw.filter((k) => !S.bufory.get(k.nr)).length;
+    if (brak) throw new Error(`${brak} z ${kw.length} głosów nie gotowe (silnik głosu nie zdążył — karta zajęta?) — nagram, gdy będą wszystkie`);
+  }
   const mowa = Object.fromEntries(S.studio.kwestie.map((k) => [k.nr, S.bufory.get(k.nr)?.duration ?? null]));
   const { kroki, dlugosc } = harmonogram(S.studio.kwestie, S.studio.odcinek.gole, mowa);
   if (nagrywaj) {
@@ -372,7 +377,7 @@ podepnijAutomat({
     const o = t.odcinki.find((x) => x.wieczor && x.stan === 'studio' && !x.plik && !pomin.has(x.id));
     return o ? { id: o.id, opis: `🩰 ${o.wystepy.map((w) => w.tancerz).join(' · ')} (Zebrra Sports)` } : null;
   },
-  nagraj: async (id) => { pokazZakladke('studio'); await wczytajOdcinki(id); if (S.studio?.odcinek.id !== id) throw new Error('odcinek nie wczytał się do studia'); await graj(true); },
+  nagraj: async (id) => { pokazZakladke('studio'); await wczytajOdcinki(id); if (S.studio?.odcinek.id !== id) throw new Error('odcinek nie wczytał się do studia'); await graj(true, true); },
 });
 (async () => {
   S.assety = await fetch('/api/assety3d').then((r) => (r.ok ? r.json() : { assety: [] })).then((j) => (j.assety ?? []).filter((a: AssetL) => a.stan !== 'blad')).catch(() => []);
