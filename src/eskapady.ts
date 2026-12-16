@@ -2,7 +2,7 @@
  * 🎬 Zakładka „Eskapady” w Studiu Zebrra — Studio Eskapad AI, etap R2 (Suweren 2026-12-16).
  * Paczki z gry RooM Companion (R1: 🔴 Nagraj eskapadę → nagranie.webm + events.json w moście) → prowadzący + 0–2
  * współprowadzących → most (`/api/eskapady-zebra`, services/EskapadyZebra.js): komentarz TYLKO z faktów biegu, głosy
- * stada, montaż z bloków → filmy 16:9 (YouTube / X) i 9:16 (TikTok / Shorts / Reels). Publikacja = R3 (Impresariat).
+ * stada, montaż z bloków → filmy 16:9 (YouTube / X) i 9:16 (TikTok / Shorts / Reels). Pełne nagranie (K2b) → publikacja stada → ✓ w Izbie → YouTube niepubliczny.
  * DOM elementami, bez wstrzykiwania HTML.
  */
 import { el, przelaczWspol } from './golDnia';
@@ -11,12 +11,15 @@ interface Moment { t: number; krok: number | null; ruch: string; mysl: string; w
 interface Komentarz { intro: string; momenty: string[]; outro: string }
 interface Film { nazwa: string; szer: number; wys: number; sekundy: number; opis: string }
 interface Zebra { stan: string; etap: string | null; narrator: string; wspolprowadzacy: string[]; jezyk: string; momenty: Moment[]; komentarz: Komentarz | null; filmy: Record<string, Film> | null; powod: string | null; uwaga: string | null; glosow?: number; plan?: { bloki: number; sekundy: number; nagranieS: number } }
-interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra }
+interface Publikacja { id: string; etap: string; tytul: string | null; url?: string | null; blad: string | null }
+interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
+interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne }
 interface Prowadzacy { id: string; imie: string; emoji: string }
 interface Stan { prowadzacy: Prowadzacy[]; eskapady: Paczka[] }
 
 const MAX_WSPOL = 2;
 const ETAPY: Record<string, string> = { czeka: '⏳ w kolejce', komentarz: '✍️ komentarz się pisze', glosy: '🗣️ głosy stada', montaz: '🎞️ montaż z bloków' };
+const PUBLIKACJA: Record<string, string> = { przygotowuje: '✍️ Kronikarz pisze tytuł i opis', do_akceptacji: '📥 czeka na Twoje ✓ w Izbie', wysylanie: '⬆️ wysyła się (niepubliczny)', limit: '⏳ limit YouTube na dziś — ponowi sama', prywatna: '🔒 YouTube trzyma prywatnie — zmień widoczność w Studio', opublikowana: '✓ na YouTube (niepubliczny)', odrzucona: '✕ odrzucona', blad: '✕ błąd' };
 const KONIEC: Record<string, string> = { koniec: 'bieg skończony', wyjscie: '🚪 wyszedł drzwiami', stop: '⏹ zatrzymany', limit: 'limit kroków' };
 
 async function api<T>(u: string, init?: RequestInit): Promise<T> {
@@ -38,7 +41,7 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
     if (!S.stan.prowadzacy.some((p) => p.id === S.narrator)) S.narrator = S.stan.prowadzacy[0]?.id ?? 'zebra';
     rysuj();
     window.clearTimeout(S.odswiez);
-    if (widoczna && S.stan.eskapady.some((p) => p.zebra?.stan === 'robi')) S.odswiez = window.setTimeout(() => void wczytaj().catch(() => {}), 5000);
+    if (widoczna && S.stan.eskapady.some((p) => p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi' || ['przygotowuje', 'wysylanie'].includes(p.pelne?.publikacja?.etap ?? ''))) S.odswiez = window.setTimeout(() => void wczytaj().catch(() => {}), 5000);
   }
 
   async function zlec(p: Paczka): Promise<void> {
@@ -47,6 +50,41 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
       komunikat(`🦓 ${imie(S.narrator)} komentuje „${p.nazwaPokoju || p.pokoj}” — komentarz z faktów, głosy stada i montaż 16:9 + 9:16 (chwila, model i ffmpeg na tej maszynie).`);
       await wczytaj();
     } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  }
+
+  async function pelne(p: Paczka): Promise<void> {
+    try {
+      await api(`/api/eskapady-zebra/${p.id}/pelne`, { method: 'POST', body: '{}' });
+      komunikat(`🎞️ Pełne nagranie „${p.nazwaPokoju || p.pokoj}” się składa — cały bieg 16:9 z oprawą RooM (ffmpeg na tej maszynie).`);
+      await wczytaj();
+    } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  }
+
+  async function doYouTube(p: Paczka): Promise<void> {
+    try {
+      await api(`/api/eskapady-zebra/${p.id}/pelne/youtube`, { method: 'POST', body: '{}' });
+      komunikat('📺 Kronikarz przygotował publikację — zatwierdź ją w Izbie (Hub → Impresariat albo StoL). Pójdzie jako NIEPUBLICZNA.');
+      await wczytaj();
+    } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  }
+
+  function sekcjaPelnego(p: Paczka): HTMLElement | null {
+    if (p.stan !== 'gotowa') return null;
+    const n = p.pelne;
+    const pub = n?.publikacja;
+    return el('div', { class: 'scenariusz' },
+      el('b', {}, '🎞️ Pełne nagranie (do wypożyczenia)'),
+      !n ? el('div', {}, el('small', {}, 'Cały bieg bez cięć, 16:9, z oprawą RooM. Idzie na YouTube jako film NIEPUBLICZNY — po Twoim ✓ w Izbie.')) : null,
+      n?.stan === 'robi' ? el('div', {}, '⟳ składa się…') : null,
+      n?.stan === 'blad' ? el('div', { class: 'blad' }, n.powod ?? 'błąd') : null,
+      n?.stan === 'gotowe' ? el('div', {},
+        el('small', {}, `${Math.round(n.sekundy ?? 0)} s${n.dzwiekGry ? '' : ' · nagranie gry było bez dźwięku (cisza)'}`), el('br'),
+        el('video', { class: 'wideo', controls: true, preload: 'none', src: `/api/eskapady-zebra/${p.id}/pelne/film`, style: 'max-width:420px' })) : null,
+      pub ? el('div', {}, `📺 ${pub.tytul ? `„${pub.tytul}” · ` : ''}${PUBLIKACJA[pub.etap] ?? pub.etap}`, pub.url ? el('span', {}, ' · ', el('a', { href: pub.url, target: '_blank', rel: 'noopener' }, pub.url)) : null) : null,
+      pub?.blad ? el('div', { class: 'blad' }, pub.blad) : null,
+      el('div', { class: 'rzad' },
+        n?.stan !== 'robi' && p.zebra?.stan !== 'robi' ? el('button', { class: 'przycisk maly', onclick: () => void pelne(p) }, n?.stan === 'gotowe' ? '↻ Złóż pełne od nowa' : '🎞️ Zrób pełne nagranie') : null,
+        n?.stan === 'gotowe' && (!pub || ['odrzucona', 'blad'].includes(pub.etap)) ? el('button', { class: 'przycisk glowny maly', onclick: () => void doYouTube(p) }, '📺 Do YouTube (niepubliczny)') : null));
   }
 
   async function zapisz(p: Paczka): Promise<void> {
@@ -89,8 +127,9 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
       z?.stan === 'gotowe' && z.filmy ? el('div', { class: 'rzad' }, Object.entries(z.filmy).map(([f, film]) => el('div', {},
         el('small', {}, `${f === 'pionowy' ? '📱 9:16' : '🖥️ 16:9'} · ${film.opis} · ${Math.round(film.sekundy)} s`), el('br'),
         el('video', { class: 'wideo', controls: true, preload: 'none', src: `/api/eskapady-zebra/${p.id}/film/${f}`, style: f === 'pionowy' ? 'max-height:360px' : 'max-width:420px' })))) : null,
+      sekcjaPelnego(p),
       el('div', { class: 'rzad' },
-        p.stan === 'gotowa' && z?.stan !== 'robi' ? el('button', { class: 'przycisk glowny maly', onclick: () => void zlec(p) }, z ? '↻ Skomentuj od nowa' : `🦓 Skomentuj i zmontuj`) : null,
+        p.stan === 'gotowa' && z?.stan !== 'robi' && p.pelne?.stan !== 'robi' ? el('button', { class: 'przycisk glowny maly', onclick: () => void zlec(p) }, z ? '↻ Skomentuj od nowa' : `🦓 Skomentuj i zmontuj`) : null,
         z?.komentarz && z.stan !== 'robi' && S.edycja?.id !== p.id ? el('button', { class: 'przycisk maly', onclick: () => { S.edycja = { id: p.id, k: JSON.parse(JSON.stringify(z.komentarz)) }; rysuj(); } }, '✎ popraw komentarz') : null));
   }
 
