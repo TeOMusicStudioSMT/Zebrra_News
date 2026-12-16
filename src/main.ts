@@ -16,6 +16,7 @@ import { harmonogram, krokW, miejsca, prowadzacyOdcinka, sekcjaOsi, belkaTanca, 
 import { krokUst, START_UST, type StanUst } from './usta';
 import { utworzZakladkeGolDnia, wspolOdcinka, odmiana } from './golDnia';
 import { utworzZakladkeTanca } from './taniec';
+import { utworzZakladkeEskapad } from './eskapady';
 import { STUDIA, type RodzajStudia } from './futurystyczne';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -323,25 +324,30 @@ window.setInterval(() => { if (performance.now() - ostatniRaf > 100) klatka(fals
 declare global { interface Window { __studio?: Record<string, unknown> } }
 
 // ── zakładki: 🎥 Studio · ⚽ Gol Dnia (dawny panel z Impresariatu) · 🩰 Taniec ──
-type Zakladka = 'studio' | 'gol-dnia' | 'taniec';
+type Zakladka = 'studio' | 'gol-dnia' | 'taniec' | 'eskapady';
 let zakladka: Zakladka = 'studio';
 const doStudia = (id: string) => { pokazZakladke('studio'); void wczytajOdcinki(id).catch((e) => komunikat(`⚠ ${(e as Error).message}`, true)); };
 const golDnia = utworzZakladkeGolDnia($('golDnia'), { komunikat: (t, blad = false) => { komunikat(t, blad); }, doStudia });
 const taniec = utworzZakladkeTanca($('taniec'), { komunikat: (t, blad = false) => { komunikat(t, blad); }, doStudia });
+// 🎬 Studio Eskapad AI (R2): komentarz i montaż robi most — zakładka tylko zleca i pokazuje filmy
+const eskapady = utworzZakladkeEskapad($('eskapady'), { komunikat: (t, blad = false) => { komunikat(t, blad); } });
 function pokazZakladke(z: Zakladka): void {
   zakladka = z;
-  const panel = z === 'gol-dnia' ? 'golDnia' : z === 'taniec' ? 'taniec' : null;
+  const panel = z === 'gol-dnia' ? 'golDnia' : z === 'taniec' ? 'taniec' : z === 'eskapady' ? 'eskapady' : null;
   $('golDnia').classList.toggle('ukryty', z !== 'gol-dnia');
   $('taniec').classList.toggle('ukryty', z !== 'taniec');
+  $('eskapady').classList.toggle('ukryty', z !== 'eskapady');
   $('studio').classList.toggle('ukryty', z !== 'studio');
   $('uklad').classList.toggle('szeroki', z !== 'studio');
   $('zakStudio').classList.toggle('wybrana', z === 'studio');
   $('zakGol').classList.toggle('wybrana', z === 'gol-dnia');
   $('zakTaniec').classList.toggle('wybrana', z === 'taniec');
+  $('zakEskapady').classList.toggle('wybrana', z === 'eskapady');
   // komunikat jest wspólny: w zakładkach wędruje nad panel
   if (panel) $(panel).before($('komunikat')); else $('studio').insertBefore($('komunikat'), $('studio').querySelector('p.uwaga:last-of-type'));
   if (z === 'gol-dnia') void golDnia.pokaz(); else golDnia.ukryj();
   if (z === 'taniec') void taniec.pokaz(); else taniec.ukryj();
+  if (z === 'eskapady') void eskapady.pokaz(); else eskapady.ukryj();
   const u = new URL(location.href);
   if (z !== 'studio') u.searchParams.set('zakladka', z); else u.searchParams.delete('zakladka');
   history.replaceState(null, '', u);
@@ -350,6 +356,7 @@ function pokazZakladke(z: Zakladka): void {
 $('zakStudio').addEventListener('click', () => pokazZakladke('studio'));
 $('zakGol').addEventListener('click', () => pokazZakladke('gol-dnia'));
 $('zakTaniec').addEventListener('click', () => pokazZakladke('taniec'));
+$('zakEskapady').addEventListener('click', () => pokazZakladke('eskapady'));
 
 // ── 🏟️ wybór studia: klasyczne 3D albo futurystyczne z kadru Suwerena (zapamiętany) ──
 {
@@ -384,5 +391,5 @@ podepnijAutomat({
   await wczytajUtwory().catch(() => {});
   const naStart = new URLSearchParams(location.search).get('zakladka');   // przed wyborem odcinka (ten przepisuje adres)
   await wczytajOdcinki();
-  if (naStart === 'gol-dnia' || naStart === 'taniec') pokazZakladke(naStart);
+  if (naStart === 'gol-dnia' || naStart === 'taniec' || naStart === 'eskapady') pokazZakladke(naStart);
 })().catch((e) => { $('opis').textContent = `⚠ ${(e as Error).message}`; komunikat('Most Katedry nie odpowiada albo nie zna Gola Dnia.', true); });
