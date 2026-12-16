@@ -13,7 +13,8 @@ interface Film { nazwa: string; szer: number; wys: number; sekundy: number; opis
 interface Zebra { stan: string; etap: string | null; narrator: string; wspolprowadzacy: string[]; jezyk: string; momenty: Moment[]; komentarz: Komentarz | null; filmy: Record<string, Film> | null; powod: string | null; uwaga: string | null; glosow?: number; plan?: { bloki: number; sekundy: number; nagranieS: number } }
 interface Publikacja { id: string; etap: string; tytul: string | null; url?: string | null; blad: string | null }
 interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
-interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne }
+interface Teostory { id: string; cenaEur: number; kadrow: number; wystawiono: string }
+interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory }
 interface Prowadzacy { id: string; imie: string; emoji: string }
 interface Stan { prowadzacy: Prowadzacy[]; eskapady: Paczka[] }
 
@@ -68,6 +69,16 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
     } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
   }
 
+  /** 🎟️ K2c: pozycja Wypożyczalni teostory.studio — Short za darmo, pełny bieg w Sali Kinowej za 0,99 € / 48 h. */
+  async function naTeostory(p: Paczka): Promise<void> {
+    if (!confirm(`Wystawić „${p.nazwaPokoju || p.pokoj}” PUBLICZNIE na teostory.studio?\n\nShort = darmowy zwiastun dla każdego, pełne nagranie w Sali Kinowej za 0,99 € / 48 h.`)) return;
+    try {
+      await api(`/api/eskapady-zebra/${p.id}/teostory`, { method: 'POST', body: '{}' });
+      komunikat('🎟️ Eskapada wystawiona w Wypożyczalni teostory.studio — zwiastun za darmo, pełny bieg w Sali Kinowej.');
+      await wczytaj();
+    } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  }
+
   function sekcjaPelnego(p: Paczka): HTMLElement | null {
     if (p.stan !== 'gotowa') return null;
     const n = p.pelne;
@@ -82,9 +93,11 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
         el('video', { class: 'wideo', controls: true, preload: 'none', src: `/api/eskapady-zebra/${p.id}/pelne/film`, style: 'max-width:420px' })) : null,
       pub ? el('div', {}, `📺 ${pub.tytul ? `„${pub.tytul}” · ` : ''}${PUBLIKACJA[pub.etap] ?? pub.etap}`, pub.url ? el('span', {}, ' · ', el('a', { href: pub.url, target: '_blank', rel: 'noopener' }, pub.url)) : null) : null,
       pub?.blad ? el('div', { class: 'blad' }, pub.blad) : null,
+      p.teostory ? el('div', {}, `🎟️ Na teostory.studio: ${p.teostory.id} · ${p.teostory.cenaEur} € / 48 h · zwiastun za darmo`) : null,
       el('div', { class: 'rzad' },
         n?.stan !== 'robi' && p.zebra?.stan !== 'robi' ? el('button', { class: 'przycisk maly', onclick: () => void pelne(p) }, n?.stan === 'gotowe' ? '↻ Złóż pełne od nowa' : '🎞️ Zrób pełne nagranie') : null,
-        n?.stan === 'gotowe' && (!pub || ['odrzucona', 'blad'].includes(pub.etap)) ? el('button', { class: 'przycisk glowny maly', onclick: () => void doYouTube(p) }, '📺 Do YouTube (niepubliczny)') : null));
+        n?.stan === 'gotowe' && (!pub || ['odrzucona', 'blad'].includes(pub.etap)) ? el('button', { class: 'przycisk glowny maly', onclick: () => void doYouTube(p) }, '📺 Do YouTube (niepubliczny)') : null,
+        pub?.url && p.zebra?.stan === 'gotowe' ? el('button', { class: 'przycisk glowny maly', onclick: () => void naTeostory(p) }, p.teostory ? '↻ Odśwież na teostory.studio' : '🎟️ Wystaw na teostory.studio') : null));
   }
 
   async function zapisz(p: Paczka): Promise<void> {
