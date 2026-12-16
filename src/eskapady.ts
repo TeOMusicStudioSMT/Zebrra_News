@@ -13,8 +13,9 @@ interface Film { nazwa: string; szer: number; wys: number; sekundy: number; opis
 interface Zebra { stan: string; etap: string | null; narrator: string; wspolprowadzacy: string[]; jezyk: string; momenty: Moment[]; komentarz: Komentarz | null; filmy: Record<string, Film> | null; powod: string | null; uwaga: string | null; glosow?: number; plan?: { bloki: number; sekundy: number; nagranieS: number } }
 interface Publikacja { id: string; etap: string; tytul: string | null; url?: string | null; blad: string | null }
 interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
+interface Ustawienia { playlista: string | null }
 interface Teostory { id: string; cenaEur: number; kadrow: number; wystawiono: string }
-interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory }
+interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory; odcinek?: number; podejscie?: number }
 interface Prowadzacy { id: string; imie: string; emoji: string }
 interface Stan { prowadzacy: Prowadzacy[]; eskapady: Paczka[] }
 
@@ -37,8 +38,10 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
   const zapamietaj = () => { try { localStorage.setItem('zebrra_eskapady', JSON.stringify({ narrator: S.narrator, wspol: S.wspol, jezyk: S.jezyk })); } catch { /* bez pamięci */ } };
   const imie = (k: string) => { const p = S.stan?.prowadzacy.find((x) => x.id === k); return p ? `${p.emoji} ${p.imie}` : k; };
 
+  let seria: Ustawienia = { playlista: null };
   async function wczytaj(): Promise<void> {
     S.stan = await api<Stan>('/api/eskapady-zebra');
+    seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia').catch(() => seria);   // starszy most bez trasy = bez playlisty
     if (!S.stan.prowadzacy.some((p) => p.id === S.narrator)) S.narrator = S.stan.prowadzacy[0]?.id ?? 'zebra';
     rysuj();
     window.clearTimeout(S.odswiez);
@@ -84,7 +87,7 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
     const n = p.pelne;
     const pub = n?.publikacja;
     return el('div', { class: 'scenariusz' },
-      el('b', {}, '🎞️ Pełne nagranie (do wypożyczenia)'),
+      el('b', {}, `🎞️ Pełne nagranie (do wypożyczenia)${p.odcinek ? ` · odcinek #${p.odcinek}, podejście ${p.podejscie ?? 1}` : ''}`),
       !n ? el('div', {}, el('small', {}, 'Cały bieg bez cięć, 16:9, z oprawą RooM. Idzie na YouTube jako film NIEPUBLICZNY — po Twoim ✓ w Izbie.')) : null,
       n?.stan === 'robi' ? el('div', {}, '⟳ składa się…') : null,
       n?.stan === 'blad' ? el('div', { class: 'blad' }, n.powod ?? 'błąd') : null,
@@ -146,6 +149,15 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
         z?.komentarz && z.stan !== 'robi' && S.edycja?.id !== p.id ? el('button', { class: 'przycisk maly', onclick: () => { S.edycja = { id: p.id, k: JSON.parse(JSON.stringify(z.komentarz)) }; rysuj(); } }, '✎ popraw komentarz') : null));
   }
 
+  /** 📋 Playlista serii: numerowane odcinki (pełne nagrania) same trafiają tam po wysyłce na YouTube. */
+  async function zapiszPlayliste(wartosc: string): Promise<void> {
+    try {
+      seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia', { method: 'PUT', body: JSON.stringify({ playlista: wartosc }) });
+      komunikat(seria.playlista ? `📋 Playlista serii zapisana — kolejne odcinki trafią na nią same po wysyłce.` : '📋 Playlista serii zdjęta.');
+      rysuj();
+    } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
+  }
+
   function rysuj(): void {
     const st = S.stan;
     if (!st) { pole.replaceChildren(el('div', { class: 'info' }, '⟳ wczytuję…')); return; }
@@ -160,6 +172,11 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
           [['auto', 'jak w grze'], ['pl', 'polski'], ['en', 'English']].map(([k, v]) => el('option', { value: k, selected: k === S.jezyk }, v)))),
       el('div', { class: 'rzad' }, el('small', {}, `Współprowadzący (0–${MAX_WSPOL}, momenty na zmianę): `),
         st.prowadzacy.filter((p) => p.id !== S.narrator).map((p) => el('button', { class: `chip${S.wspol.includes(p.id) ? ' wybrany' : ''}`, onclick: () => { S.wspol = przelaczWspol(S.wspol, p.id, S.narrator, MAX_WSPOL); zapamietaj(); rysuj(); } }, imie(p.id)))),
+      el('h3', {}, '📋 Seria na YouTube'),
+      el('div', { class: 'rzad' },
+        el('input', { id: 'playlista-serii', placeholder: 'https://www.youtube.com/playlist?list=PL…', value: seria.playlista ? `https://www.youtube.com/playlist?list=${seria.playlista}` : '', style: 'flex:1;min-width:280px' }),
+        el('button', { class: 'przycisk maly', onclick: () => void zapiszPlayliste((document.getElementById('playlista-serii') as HTMLInputElement).value) }, '💾 Zapisz playlistę')),
+      el('small', {}, seria.playlista ? '✓ Odcinki: „Eskapada AI #N · pokój · model · podejście K” — po ✓ w Izbie i wysyłce same trafiają na tę playlistę.' : 'Bez playlisty odcinki idą na kanał, ale na żadną listę.'),
       el('h3', {}, `Eskapady (${st.eskapady.length})`),
       ...(st.eskapady.length ? st.eskapady.map(karta) : [el('div', { class: 'ostrzezenie' }, 'Jeszcze żadnej — w grze RooM Companion włącz Tryb Obserwatora (?towarzysz=1) i kliknij 🔴 Nagraj eskapadę.')]),
     );
