@@ -15,9 +15,11 @@ interface Publikacja { id: string; etap: string; tytul: string | null; url?: str
 interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
 interface Ustawienia { playlista: string | null }
 interface Teostory { id: string; cenaEur: number; kadrow: number; wystawiono: string }
-interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory; odcinek?: number; podejscie?: number }
+interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory; odcinek?: number; podejscie?: number; etap?: string; folder?: string | null }
 interface Prowadzacy { id: string; imie: string; emoji: string }
-interface Stan { prowadzacy: Prowadzacy[]; eskapady: Paczka[] }
+/** 📁 Etap = podkatalog `_OtakOs_Wymiar/eskapady/<etap>/` (most przenosi odcinek sam, z faktów i stanu publikacji). */
+interface Etap { katalog: string; nazwa: string }
+interface Stan { prowadzacy: Prowadzacy[]; eskapady: Paczka[]; etapy?: Etap[] }
 
 const MAX_WSPOL = 2;
 const ETAPY: Record<string, string> = { czeka: '⏳ w kolejce', komentarz: '✍️ komentarz się pisze', glosy: '🗣️ głosy stada', montaz: '🎞️ montaż z bloków' };
@@ -32,10 +34,10 @@ async function api<T>(u: string, init?: RequestInit): Promise<T> {
 }
 
 export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komunikat: (t: string, blad?: boolean) => void }) {
-  const S = { stan: null as Stan | null, narrator: 'zebra', wspol: [] as string[], jezyk: 'auto', edycja: null as { id: string; k: Komentarz } | null, odswiez: 0 };
+  const S = { stan: null as Stan | null, narrator: 'zebra', wspol: [] as string[], jezyk: 'auto', edycja: null as { id: string; k: Komentarz } | null, odswiez: 0, etap: null as string | null };
   let widoczna = false;
-  try { const z = JSON.parse(localStorage.getItem('zebrra_eskapady') ?? '{}'); if (z.narrator) S.narrator = z.narrator; if (Array.isArray(z.wspol)) S.wspol = z.wspol; if (z.jezyk) S.jezyk = z.jezyk; } catch { /* bez pamięci */ }
-  const zapamietaj = () => { try { localStorage.setItem('zebrra_eskapady', JSON.stringify({ narrator: S.narrator, wspol: S.wspol, jezyk: S.jezyk })); } catch { /* bez pamięci */ } };
+  try { const z = JSON.parse(localStorage.getItem('zebrra_eskapady') ?? '{}'); if (z.narrator) S.narrator = z.narrator; if (Array.isArray(z.wspol)) S.wspol = z.wspol; if (z.jezyk) S.jezyk = z.jezyk; if (typeof z.etap === 'string') S.etap = z.etap; } catch { /* bez pamięci */ }
+  const zapamietaj = () => { try { localStorage.setItem('zebrra_eskapady', JSON.stringify({ narrator: S.narrator, wspol: S.wspol, jezyk: S.jezyk, etap: S.etap })); } catch { /* bez pamięci */ } };
   const imie = (k: string) => { const p = S.stan?.prowadzacy.find((x) => x.id === k); return p ? `${p.emoji} ${p.imie}` : k; };
 
   let seria: Ustawienia = { playlista: null };
@@ -131,6 +133,7 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
       : !z ? '✓ gotowa — czeka na komentarz' : z.stan === 'robi' ? `⟳ ${ETAPY[z.etap ?? ''] ?? 'robi się'}` : z.stan === 'gotowe' ? '✓ skomentowana i zmontowana' : '✕ błąd';
     return el('div', { class: 'odcinek' },
       el('div', { class: 'odcinekGlowa' }, el('b', {}, `🎬 ${p.nazwaPokoju || p.pokoj}`), el('code', {}, `${p.id.slice(4)} · ${p.jezyk}`)),
+      p.etap && p.folder !== p.etap ? el('small', { class: 'ostrzezenie' }, `📁 jeszcze w ${p.folder || 'eskapady/'} — przeniosę do ${p.etap}, gdy plik odcinka nie będzie otwarty`) : null,
       el('div', {}, `${p.cialo || 'Towarzysz'} · ${p.model || p.silnik} · ${opisStanu}`),
       p.wynik ? el('small', {}, `${KONIEC[p.wynik.powod] ?? p.wynik.powod} · kroków ${p.wynik.kroki} · odkryć ${p.wynik.odkrycia} · nagranie ${s(p.wynik.dlugoscMs)}`) : null,
       p.powod ? el('div', { class: 'blad' }, p.powod) : null,
@@ -158,11 +161,21 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
     } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
   }
 
+  /** 📁 Karty pogrupowane w kolejności produkcji (od najdalej zaawansowanych); chip etapu zawęża do jednej sekcji. */
+  function sekcjeEtapow(st: Stan): HTMLElement[] {
+    if (!st.etapy?.length) return st.eskapady.map(karta);
+    const etapy = [...st.etapy].reverse().filter((e) => !S.etap || e.katalog === S.etap);
+    return etapy.flatMap((e) => {
+      const tu = st.eskapady.filter((p) => p.etap === e.katalog);
+      return tu.length ? [el('h4', { class: 'etap' }, `${e.nazwa} (${tu.length}) · 📁 ${e.katalog}`), ...tu.map(karta)] : [];
+    });
+  }
+
   function rysuj(): void {
     const st = S.stan;
     if (!st) { pole.replaceChildren(el('div', { class: 'info' }, '⟳ wczytuję…')); return; }
     pole.replaceChildren(
-      el('p', { class: 'pod' }, 'Eskapady to biegi Towarzysza AI nagrane w grze RooM Companion (🔴 w Trybie Obserwatora, gra sparowana z tą Katedrą). Jeden pokój = jeden odcinek. Prowadzący komentują TYLKO fakty z events.json (każda liczba spoza nich = odrzucony komentarz), głosy daje stado, a montaż wycina martwy czas (Towarzysz czeka na model) i składa 16:9 oraz 9:16. Publikacja przez Impresariat przyjdzie w etapie R3.'),
+      el('p', { class: 'pod' }, 'Eskapady to biegi Towarzysza AI nagrane w grze RooM Companion (🔴 w Trybie Obserwatora, gra sparowana z tą Katedrą). Jeden pokój = jeden odcinek. Prowadzący komentują TYLKO fakty z events.json (każda liczba spoza nich = odrzucony komentarz), głosy daje stado, a montaż wycina martwy czas (Towarzysz czeka na model) i składa 16:9 oraz 9:16. Pełne nagranie idzie przez Izbę na YouTube, a potem na teostory.studio.'),
       el('h3', {}, 'Skład'),
       el('div', { class: 'rzad' }, el('label', { class: 'inline' }, 'Prowadzi: '),
         el('select', { onchange: (e: Event) => { S.narrator = (e.target as HTMLSelectElement).value; S.wspol = S.wspol.filter((k) => k !== S.narrator); zapamietaj(); rysuj(); } },
@@ -178,7 +191,12 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
         el('button', { class: 'przycisk maly', onclick: () => void zapiszPlayliste((document.getElementById('playlista-serii') as HTMLInputElement).value) }, '💾 Zapisz playlistę')),
       el('small', {}, seria.playlista ? '✓ Odcinki: „Eskapada AI #N · pokój · model · podejście K” — po ✓ w Izbie i wysyłce same trafiają na tę playlistę.' : 'Bez playlisty odcinki idą na kanał, ale na żadną listę.'),
       el('h3', {}, `Eskapady (${st.eskapady.length})`),
-      ...(st.eskapady.length ? st.eskapady.map(karta) : [el('div', { class: 'ostrzezenie' }, 'Jeszcze żadnej — w grze RooM Companion włącz Tryb Obserwatora (?towarzysz=1) i kliknij 🔴 Nagraj eskapadę.')]),
+      st.etapy?.length ? el('small', {}, '📁 Każdy odcinek leży w podkatalogu swojego etapu: _OtakOs_Wymiar/eskapady/<etap>/ — most przenosi go sam, gdy zmieni się etap (montaż, pełne nagranie, Izba, YouTube, teostory.studio).') : '',
+      st.etapy?.length ? el('div', { class: 'rzad' }, st.etapy.map((e) => {
+        const ile = st.eskapady.filter((p) => p.etap === e.katalog).length;
+        return ile ? el('button', { class: `chip${S.etap === e.katalog ? ' wybrany' : ''}`, onclick: () => { S.etap = S.etap === e.katalog ? null : e.katalog; zapamietaj(); rysuj(); } }, `${e.nazwa} · ${ile}`) : null;
+      })) : '',
+      ...(st.eskapady.length ? sekcjeEtapow(st) : [el('div', { class: 'ostrzezenie' }, 'Jeszcze żadnej — w grze RooM Companion włącz Tryb Obserwatora (?towarzysz=1) i kliknij 🔴 Nagraj eskapadę.')]),
     );
   }
 
