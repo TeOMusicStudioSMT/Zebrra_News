@@ -14,7 +14,7 @@ interface Zebra { stan: string; etap: string | null; narrator: string; wspolprow
 interface Publikacja { id: string; etap: string; tytul: string | null; url?: string | null; blad: string | null }
 interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
 /** 🌍 Seria PL i seria EN: osobne playlisty i osobna numeracja odcinków (most). */
-interface Ustawienia { playlista: string | null; playlistaEn?: string | null }
+interface Ustawienia { playlista: string | null; playlistaEn?: string | null; playlistaOgolna?: string | null }
 interface Teostory { id: string; cenaEur: number; kadrow: number; wystawiono: string }
 interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory; odcinek?: number; podejscie?: number; etap?: string; folder?: string | null }
 interface Prowadzacy { id: string; imie: string; emoji: string }
@@ -154,11 +154,11 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
   }
 
   /** 📋 Playlista serii: numerowane odcinki (pełne nagrania) same trafiają tam po wysyłce na YouTube. */
-  async function zapiszPlayliste(wartosc: string, pole: 'playlista' | 'playlistaEn' = 'playlista'): Promise<void> {
+  async function zapiszPlayliste(wartosc: string, pole: 'playlista' | 'playlistaEn' | 'playlistaOgolna' = 'playlista'): Promise<void> {
     try {
       seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia', { method: 'PUT', body: JSON.stringify({ [pole]: wartosc }) });
-      const s = pole === 'playlistaEn' ? 'EN' : 'PL';
-      komunikat(seria[pole] ? `📋 Playlista serii ${s} zapisana — kolejne odcinki ${s} trafią na nią same po wysyłce.` : `📋 Playlista serii ${s} zdjęta.`);
+      const s = pole === 'playlistaEn' ? 'EN' : pole === 'playlistaOgolna' ? 'ogólna' : 'PL';
+      komunikat(seria[pole] ? `📋 Playlista ${s} zapisana — kolejne odcinki trafią na nią same po wysyłce.` : `📋 Playlista ${s} zdjęta.`);
       rysuj();
     } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
   }
@@ -188,8 +188,15 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
       el('div', { class: 'rzad' }, el('small', {}, `Współprowadzący (0–${MAX_WSPOL}, momenty na zmianę): `),
         st.prowadzacy.filter((p) => p.id !== S.narrator).map((p) => el('button', { class: `chip${S.wspol.includes(p.id) ? ' wybrany' : ''}`, onclick: () => { S.wspol = przelaczWspol(S.wspol, p.id, S.narrator, MAX_WSPOL); zapamietaj(); rysuj(); } }, imie(p.id)))),
       el('h3', {}, '📋 Seria na YouTube'),
-      ...(['playlista', 'playlistaEn'] as const).flatMap((pole) => {
-        const en = pole === 'playlistaEn', id = seria[pole] ?? null, pid = `playlista-serii${en ? '-en' : ''}`;
+      ...(['playlista', 'playlistaEn', 'playlistaOgolna'] as const).flatMap((pole) => {
+        const en = pole === 'playlistaEn', id = seria[pole] ?? null, pid = `playlista-serii-${pole}`;
+        if (pole === 'playlistaOgolna') return [
+          el('div', { class: 'rzad' },
+            el('b', { style: 'min-width:34px' }, '🌐 Ogólna'),
+            el('input', { id: pid, placeholder: 'https://www.youtube.com/playlist?list=PL…', value: id ? `https://www.youtube.com/playlist?list=${id}` : '', style: 'flex:1;min-width:280px' }),
+            el('button', { class: 'przycisk maly', onclick: () => void zapiszPlayliste((document.getElementById(pid) as HTMLInputElement).value, pole) }, '💾 Zapisz')),
+          el('small', {}, id ? '✓ Każdy odcinek, PL i EN, trafia też na tę playlistę (obok playlisty swojego języka).' : 'Bez playlisty ogólnej odcinki idą tylko na playlistę swojego języka.'),
+        ];
         return [
           el('div', { class: 'rzad' },
             el('b', { style: 'min-width:34px' }, en ? '🇬🇧 EN' : '🇵🇱 PL'),
