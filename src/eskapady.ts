@@ -13,7 +13,8 @@ interface Film { nazwa: string; szer: number; wys: number; sekundy: number; opis
 interface Zebra { stan: string; etap: string | null; narrator: string; wspolprowadzacy: string[]; jezyk: string; momenty: Moment[]; komentarz: Komentarz | null; filmy: Record<string, Film> | null; powod: string | null; uwaga: string | null; glosow?: number; plan?: { bloki: number; sekundy: number; nagranieS: number } }
 interface Publikacja { id: string; etap: string; tytul: string | null; url?: string | null; blad: string | null }
 interface Pelne { stan: string; nazwa?: string; sekundy?: number; dzwiekGry?: boolean; oprawa?: Record<string, unknown>; powod: string | null; publikacja: Publikacja | null }
-interface Ustawienia { playlista: string | null }
+/** 🌍 Seria PL i seria EN: osobne playlisty i osobna numeracja odcinków (most). */
+interface Ustawienia { playlista: string | null; playlistaEn?: string | null }
 interface Teostory { id: string; cenaEur: number; kadrow: number; wystawiono: string }
 interface Paczka { id: string; stan: string; utworzono: string; pokoj: string; nazwaPokoju: string; model: string; silnik: string; cialo: string; jezyk: string; wynik?: { powod: string; kroki: number; odkrycia: number; dlugoscMs: number }; powod?: string; zebra?: Zebra; pelne?: Pelne; teostory?: Teostory; odcinek?: number; podejscie?: number; etap?: string; folder?: string | null }
 interface Prowadzacy { id: string; imie: string; emoji: string }
@@ -40,7 +41,7 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
   const zapamietaj = () => { try { localStorage.setItem('zebrra_eskapady', JSON.stringify({ narrator: S.narrator, wspol: S.wspol, jezyk: S.jezyk, etap: S.etap })); } catch { /* bez pamięci */ } };
   const imie = (k: string) => { const p = S.stan?.prowadzacy.find((x) => x.id === k); return p ? `${p.emoji} ${p.imie}` : k; };
 
-  let seria: Ustawienia = { playlista: null };
+  let seria: Ustawienia = { playlista: null, playlistaEn: null };
   async function wczytaj(): Promise<void> {
     S.stan = await api<Stan>('/api/eskapady-zebra');
     seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia').catch(() => seria);   // starszy most bez trasy = bez playlisty
@@ -153,10 +154,11 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
   }
 
   /** 📋 Playlista serii: numerowane odcinki (pełne nagrania) same trafiają tam po wysyłce na YouTube. */
-  async function zapiszPlayliste(wartosc: string): Promise<void> {
+  async function zapiszPlayliste(wartosc: string, pole: 'playlista' | 'playlistaEn' = 'playlista'): Promise<void> {
     try {
-      seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia', { method: 'PUT', body: JSON.stringify({ playlista: wartosc }) });
-      komunikat(seria.playlista ? `📋 Playlista serii zapisana — kolejne odcinki trafią na nią same po wysyłce.` : '📋 Playlista serii zdjęta.');
+      seria = await api<Ustawienia>('/api/eskapady-zebra/ustawienia', { method: 'PUT', body: JSON.stringify({ [pole]: wartosc }) });
+      const s = pole === 'playlistaEn' ? 'EN' : 'PL';
+      komunikat(seria[pole] ? `📋 Playlista serii ${s} zapisana — kolejne odcinki ${s} trafią na nią same po wysyłce.` : `📋 Playlista serii ${s} zdjęta.`);
       rysuj();
     } catch (e) { komunikat(`⚠ ${(e as Error).message}`, true); }
   }
@@ -186,10 +188,19 @@ export function utworzZakladkeEskapad(pole: HTMLElement, { komunikat }: { komuni
       el('div', { class: 'rzad' }, el('small', {}, `Współprowadzący (0–${MAX_WSPOL}, momenty na zmianę): `),
         st.prowadzacy.filter((p) => p.id !== S.narrator).map((p) => el('button', { class: `chip${S.wspol.includes(p.id) ? ' wybrany' : ''}`, onclick: () => { S.wspol = przelaczWspol(S.wspol, p.id, S.narrator, MAX_WSPOL); zapamietaj(); rysuj(); } }, imie(p.id)))),
       el('h3', {}, '📋 Seria na YouTube'),
-      el('div', { class: 'rzad' },
-        el('input', { id: 'playlista-serii', placeholder: 'https://www.youtube.com/playlist?list=PL…', value: seria.playlista ? `https://www.youtube.com/playlist?list=${seria.playlista}` : '', style: 'flex:1;min-width:280px' }),
-        el('button', { class: 'przycisk maly', onclick: () => void zapiszPlayliste((document.getElementById('playlista-serii') as HTMLInputElement).value) }, '💾 Zapisz playlistę')),
-      el('small', {}, seria.playlista ? '✓ Odcinki: „Eskapada AI #N · pokój · model · podejście K” — po ✓ w Izbie i wysyłce same trafiają na tę playlistę.' : 'Bez playlisty odcinki idą na kanał, ale na żadną listę.'),
+      ...(['playlista', 'playlistaEn'] as const).flatMap((pole) => {
+        const en = pole === 'playlistaEn', id = seria[pole] ?? null, pid = `playlista-serii${en ? '-en' : ''}`;
+        return [
+          el('div', { class: 'rzad' },
+            el('b', { style: 'min-width:34px' }, en ? '🇬🇧 EN' : '🇵🇱 PL'),
+            el('input', { id: pid, placeholder: 'https://www.youtube.com/playlist?list=PL…', value: id ? `https://www.youtube.com/playlist?list=${id}` : '', style: 'flex:1;min-width:280px' }),
+            el('button', { class: 'przycisk maly', onclick: () => void zapiszPlayliste((document.getElementById(pid) as HTMLInputElement).value, pole) }, '💾 Zapisz')),
+          el('small', {}, id
+            ? (en ? '✓ Odcinki EN: „AI Escapade #N · room · model · attempt K” — własna numeracja od 1, po ✓ w Izbie same trafiają na tę playlistę.'
+              : '✓ Odcinki PL: „Eskapada AI #N · pokój · model · podejście K” — po ✓ w Izbie i wysyłce same trafiają na tę playlistę.')
+            : (en ? 'Bez playlisty EN odcinki angielskie idą na kanał, ale na żadną listę (nie na polską). Utwórz playlistę na YouTube i wklej link.' : 'Bez playlisty odcinki idą na kanał, ale na żadną listę.')),
+        ];
+      }),
       el('h3', {}, `Eskapady (${st.eskapady.length})`),
       st.etapy?.length ? el('small', {}, '📁 Każdy odcinek leży w podkatalogu swojego etapu: _OtakOs_Wymiar/eskapady/<etap>/ — most przenosi go sam, gdy zmieni się etap (montaż, pełne nagranie, Izba, YouTube, teostory.studio).') : '',
       st.etapy?.length ? el('div', { class: 'rzad' }, st.etapy.map((e) => {
